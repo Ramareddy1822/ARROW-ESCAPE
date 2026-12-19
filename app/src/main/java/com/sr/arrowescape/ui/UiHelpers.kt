@@ -1,6 +1,7 @@
 package com.sr.arrowescape.ui
 
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -24,6 +25,7 @@ import android.widget.TextView
 import com.sr.arrowescape.model.DifficultyTier
 import com.sr.arrowescape.model.TierPerformanceStats
 import kotlin.math.max
+import kotlin.math.min
 
 object UiColors {
     var BG_WHITE = Color.parseColor("#FFFFFF")
@@ -232,7 +234,7 @@ fun makeSecondaryButton(
 }
 
 enum class IconType {
-    LOGO_ARROW, HINT, UNDO, RESTART, SOLVE, CHECK, PAUSE, SETTINGS, BACK, CHEVRON_RIGHT, MINUS, PLUS
+    LOGO_ARROW, HINT, UNDO, RESTART, SOLVE, CHECK, PAUSE, SETTINGS, BACK, CHEVRON_RIGHT, MINUS, PLUS, BADGE_TROPHY
 }
 
 class VectorIconView(
@@ -374,6 +376,16 @@ class VectorIconView(
             IconType.PLUS -> {
                 canvas.drawLine(cx - r * 0.70f, cy, cx + r * 0.70f, cy, paint)
                 canvas.drawLine(cx, cy - r * 0.70f, cx, cy + r * 0.70f, paint)
+            }
+            IconType.BADGE_TROPHY -> {
+                // Minimalist trophy cup + base
+                arcRect.set(cx - r * 0.56f, cy - r * 0.72f, cx + r * 0.56f, cy + r * 0.24f)
+                canvas.drawArc(arcRect, 0f, 180f, false, paint)
+                canvas.drawLine(cx - r * 0.56f, cy - r * 0.24f, cx - r * 0.56f, cy - r * 0.65f, paint)
+                canvas.drawLine(cx + r * 0.56f, cy - r * 0.24f, cx + r * 0.56f, cy - r * 0.65f, paint)
+                canvas.drawLine(cx - r * 0.56f, cy - r * 0.65f, cx + r * 0.56f, cy - r * 0.65f, paint)
+                canvas.drawLine(cx, cy + r * 0.24f, cx, cy + r * 0.66f, paint)
+                canvas.drawLine(cx - r * 0.42f, cy + r * 0.66f, cx + r * 0.42f, cy + r * 0.66f, paint)
             }
         }
     }
@@ -739,5 +751,161 @@ class TierPerformanceChartView(
             val summaryText = if (count > 0) "$count (${avgSec}s)" else "0"
             canvas.drawText(summaryText, w, textY, valuePaint)
         }
+    }
+}
+
+class TierPromotionEmblemView(
+    context: Context,
+    private val accentColor: Int = UiColors.LIGHT_BLUE
+) : View(context) {
+
+    private var spinAngle = 0f
+    private var pulsePhase = 0f
+    private var revealScale = 0.2f
+
+    private val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val badgeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val badgeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = context.dp(3).toFloat()
+        color = Color.WHITE
+    }
+    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val path = Path()
+
+    private val spinAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+        duration = 6000L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener {
+            spinAngle = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    private val pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 1400L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = DecelerateInterpolator()
+        addUpdateListener {
+            pulsePhase = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    private val revealAnimator = ValueAnimator.ofFloat(0.2f, 1f).apply {
+        duration = 550L
+        interpolator = android.view.animation.OvershootInterpolator(1.9f)
+        addUpdateListener {
+            revealScale = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        spinAnimator.start()
+        pulseAnimator.start()
+        revealAnimator.start()
+    }
+
+    override fun onDetachedFromWindow() {
+        spinAnimator.cancel()
+        pulseAnimator.cancel()
+        revealAnimator.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val maxR = min(cx, cy) * 0.92f
+        if (maxR <= 0f) return
+
+        // 1. Rotating sunburst rays
+        canvas.save()
+        canvas.rotate(spinAngle, cx, cy)
+        val rayCount = 12
+        rayPaint.color = accentColor
+        for (i in 0 until rayCount) {
+            val a1 = Math.toRadians((i * (360.0 / rayCount)))
+            val a2 = Math.toRadians((i * (360.0 / rayCount)) + 12.0)
+            rayPaint.alpha = if (i % 2 == 0) 42 else 20
+            path.reset()
+            path.moveTo(cx, cy)
+            path.lineTo(cx + (kotlin.math.cos(a1) * maxR).toFloat(), cy + (kotlin.math.sin(a1) * maxR).toFloat())
+            path.lineTo(cx + (kotlin.math.cos(a2) * maxR).toFloat(), cy + (kotlin.math.sin(a2) * maxR).toFloat())
+            path.close()
+            canvas.drawPath(path, rayPaint)
+        }
+        canvas.restore()
+
+        // 2. Expanding shockwave ring
+        val shockR = maxR * (0.48f + 0.48f * pulsePhase)
+        ringPaint.color = accentColor
+        ringPaint.strokeWidth = context.dp(3).toFloat() * (1f - pulsePhase * 0.6f)
+        ringPaint.alpha = ((1f - pulsePhase) * 180f).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, shockR, ringPaint)
+
+        // 3. Orbiting celebration sparkles
+        val sparkleColors = intArrayOf(UiColors.AMBER, accentColor, UiColors.SUCCESS_GREEN)
+        for (i in 0 until 8) {
+            val baseAngle = Math.toRadians(i * 45.0 + spinAngle * 1.4)
+            val dist = maxR * (0.64f + 0.12f * kotlin.math.sin(pulsePhase * Math.PI * 2 + i).toFloat())
+            val sx = cx + (kotlin.math.cos(baseAngle) * dist).toFloat()
+            val sy = cy + (kotlin.math.sin(baseAngle) * dist).toFloat()
+            val sr = context.dp(3).toFloat() * (0.65f + 0.55f * kotlin.math.abs(kotlin.math.cos(pulsePhase * Math.PI + i)).toFloat())
+            sparklePaint.color = sparkleColors[i % sparkleColors.size]
+            sparklePaint.alpha = 210
+            canvas.drawCircle(sx, sy, sr, sparklePaint)
+        }
+
+        // 4. Spring-animated hexagonal crest + double chevron rank emblem
+        canvas.save()
+        canvas.scale(revealScale, revealScale, cx, cy)
+        val crestR = maxR * 0.48f
+        path.reset()
+        for (i in 0 until 6) {
+            val angle = Math.toRadians((i * 60.0) - 90.0)
+            val px = cx + (kotlin.math.cos(angle) * crestR).toFloat()
+            val py = cy + (kotlin.math.sin(angle) * crestR).toFloat()
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        badgeFillPaint.color = accentColor
+        canvas.drawPath(path, badgeFillPaint)
+        canvas.drawPath(path, badgeStrokePaint)
+
+        // Inner upward double-chevron (Rank Up icon)
+        starPaint.style = Paint.Style.STROKE
+        starPaint.strokeWidth = context.dp(4).toFloat()
+        starPaint.strokeCap = Paint.Cap.ROUND
+        starPaint.strokeJoin = Paint.Join.ROUND
+        val chevW = crestR * 0.38f
+        val chevH = crestR * 0.24f
+        path.reset()
+        path.moveTo(cx - chevW, cy - chevH * 0.15f)
+        path.lineTo(cx, cy - chevH * 1.15f)
+        path.lineTo(cx + chevW, cy - chevH * 0.15f)
+        path.moveTo(cx - chevW, cy + chevH * 0.75f)
+        path.lineTo(cx, cy - chevH * 0.25f)
+        path.lineTo(cx + chevW, cy + chevH * 0.75f)
+        canvas.drawPath(path, starPaint)
+        canvas.restore()
     }
 }

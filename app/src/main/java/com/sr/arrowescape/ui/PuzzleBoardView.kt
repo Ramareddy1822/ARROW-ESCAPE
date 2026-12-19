@@ -162,7 +162,8 @@ class PuzzleBoardView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
     private val arrowHeadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
+        style = Paint.Style.FILL_AND_STROKE
+        strokeJoin = Paint.Join.ROUND
     }
     private val arrowGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -676,15 +677,21 @@ class PuzzleBoardView @JvmOverloads constructor(
             else -> colorDefaultArrow
         }
 
-        val strokeW = (cellSizePx * 0.11f).coerceIn(2f, 10f)
+        val strokeW = computeArrowStrokeWidth()
 
         if (isBlocked && blockingTargetId != null) {
             val blocker = activeArrows.firstOrNull { it.id == blockingTargetId }
-            val hitCell = blocker?.cells?.minByOrNull { cell ->
-                val dr = (cell.row - arrow.head.row) * arrow.direction.dr
-                val dc = (cell.col - arrow.head.col) * arrow.direction.dc
-                if (dr >= 0 && dc >= 0 && (dr > 0 || dc > 0)) dr + dc else Int.MAX_VALUE
-            }
+            val hitCell = blocker?.cells
+                ?.filter { cell ->
+                    if (arrow.direction.dr != 0) {
+                        cell.col == arrow.head.col && (cell.row - arrow.head.row) * arrow.direction.dr > 0
+                    } else {
+                        cell.row == arrow.head.row && (cell.col - arrow.head.col) * arrow.direction.dc > 0
+                    }
+                }
+                ?.minByOrNull { cell ->
+                    kotlin.math.abs(cell.row - arrow.head.row) + kotlin.math.abs(cell.col - arrow.head.col)
+                }
             if (hitCell != null) {
                 guidePaint.color = colorBlockedRed
                 guidePaint.alpha = ((1f - shakeProgress * 0.4f) * 180f).toInt().coerceIn(0, 255)
@@ -773,7 +780,7 @@ class PuzzleBoardView @JvmOverloads constructor(
         val sHead = travel + bodyLength
 
         val alpha = ((1f - progress * 0.85f) * 255f).toInt().coerceIn(0, 255)
-        val strokeW = (cellSizePx * 0.11f).coerceIn(2f, 10f)
+        val strokeW = computeArrowStrokeWidth()
 
         arrowBodyPaint.color = colorLightBlue
         arrowBodyPaint.alpha = alpha
@@ -880,6 +887,9 @@ class PuzzleBoardView @JvmOverloads constructor(
         canvas.drawPath(reusablePath, paint)
     }
 
+    private fun computeArrowStrokeWidth(): Float =
+        (cellSizePx * 0.068f).coerceIn(1.8f, 7f)
+
     private fun drawArrowHead(
         canvas: Canvas,
         cx: Float,
@@ -887,9 +897,10 @@ class PuzzleBoardView @JvmOverloads constructor(
         dir: Direction,
         paint: Paint
     ) {
-        val tipOffset = (cellSizePx * 0.20f).coerceAtMost(24f)
-        val backOffset = (cellSizePx * 0.035f).coerceAtMost(4f)
-        val halfWidth = (cellSizePx * 0.145f).coerceAtMost(17f)
+        val tipOffset = (cellSizePx * 0.18f).coerceIn(4f, 18f)
+        val backOffset = (cellSizePx * 0.045f).coerceIn(1.2f, 5f)
+        val halfWidth = (cellSizePx * 0.105f).coerceIn(2.5f, 11f)
+        paint.strokeWidth = (cellSizePx * 0.018f).coerceIn(0.6f, 1.8f)
 
         val tipX = cx + dir.dc * tipOffset
         val tipY = cy + dir.dr * tipOffset

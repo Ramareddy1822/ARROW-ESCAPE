@@ -102,14 +102,28 @@ enum class AchievementId(
     val description: String
 ) {
     FIRST_PUZZLE("First Escape", "Complete your first puzzle"),
+    PUZZLES_10("Warming Up", "Complete 10 puzzles"),
+    PUZZLES_25("Maze Runner", "Complete 25 puzzles"),
+    PUZZLES_50("Puzzle Adept", "Complete 50 puzzles"),
     PUZZLES_100("Century Solver", "Complete 100 puzzles"),
     PUZZLES_500("Master Tactician", "Complete 500 puzzles"),
     PUZZLES_1000("Grandmaster", "Complete 1,000 puzzles"),
     PUZZLES_10000("Infinite Legend", "Complete 10,000 puzzles"),
     PERFECT_PUZZLE("Flawless", "Complete a puzzle with zero mistakes"),
+    PERFECT_10("Flawless Ten", "Complete 10 puzzles with zero mistakes"),
     NO_HINT_CLEAR("Pure Logic", "Complete a puzzle without using hints"),
     FAST_COMPLETION("Speed Runner", "Clear a puzzle well under par time"),
-    LONG_STREAK("Unbroken Chain", "Reach a winning streak of 5 or more")
+    LONG_STREAK("Unbroken Chain", "Reach a winning streak of 5 or more"),
+    STREAK_15("Unstoppable", "Reach a winning streak of 15 or more"),
+    ARROWS_1000("Arrow Sweeper", "Remove 1,000 total arrows"),
+    DAILY_FIRST("Daily Challenger", "Complete your first Daily Puzzle"),
+    TIER_EASY("Easy Explorer", "Advance to Easy difficulty (Level 11+)"),
+    TIER_NORMAL("Normal Navigator", "Advance to Normal difficulty (Level 31+)"),
+    TIER_ADVANCED("Advanced Strategist", "Advance to Advanced difficulty (Level 61+)"),
+    TIER_EXPERT("Expert Tactician", "Advance to Expert difficulty (Level 101+)"),
+    TIER_MASTER("Master Architect", "Advance to Master difficulty (Level 201+)"),
+    TIER_GENIUS("Genius Mind", "Advance to Genius difficulty (Level 501+)"),
+    TIER_INFINITE("Infinite Ascendant", "Advance to Infinite Master (Level 1001+)")
 }
 
 data class TierPerformanceStats(

@@ -125,10 +125,10 @@ class PuzzleEngineTest {
 
     @Test
     fun rectangularAndLargeBoardsUpTo90x90GenerateSolvablePuzzles() {
-        val sizes = listOf(9 to 4, 4 to 9, 8 to 9, 9 to 8, 9 to 9, 15 to 10, 20 to 20, 90 to 90)
+        val sizes = listOf(9 to 4, 4 to 9, 8 to 9, 9 to 8, 9 to 9, 15 to 10, 20 to 20, 45 to 45, 90 to 90)
         for ((rows, cols) in sizes) {
             val board = PuzzleGenerator.generatePuzzle(
-                level = 1,
+                level = 150,
                 gridRowsOverride = rows,
                 gridColsOverride = cols
             )

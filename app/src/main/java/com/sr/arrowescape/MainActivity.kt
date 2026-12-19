@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
@@ -45,6 +46,7 @@ import com.sr.arrowescape.ui.IconType
 import com.sr.arrowescape.ui.PuzzleBoardView
 import com.sr.arrowescape.ui.SleekProgressView
 import com.sr.arrowescape.ui.TierPerformanceChartView
+import com.sr.arrowescape.ui.TierPromotionEmblemView
 import com.sr.arrowescape.ui.ToggleSwitchView
 import com.sr.arrowescape.ui.UiColors
 import com.sr.arrowescape.ui.VectorIconView
@@ -176,13 +178,30 @@ class MainActivity : ComponentActivity() {
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            private var lastBackPressedAtMillis = 0L
+            private var exitToast: Toast? = null
+
             override fun handleOnBackPressed() {
                 if (modalHost.visibility == View.VISIBLE && !isLevelCompleted) {
                     if (isPaused) resumeGame() else dismissModal()
                     return
                 }
                 when (currentScreen) {
-                    Screen.HOME -> finish()
+                    Screen.HOME -> {
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressedAtMillis <= 2000L) {
+                            exitToast?.cancel()
+                            finish()
+                        } else {
+                            lastBackPressedAtMillis = now
+                            exitToast?.cancel()
+                            exitToast = Toast.makeText(
+                                this@MainActivity,
+                                "Press back again to exit",
+                                Toast.LENGTH_SHORT
+                            ).also { it.show() }
+                        }
+                    }
                     Screen.GAME -> {
                         if (isLevelCompleted) {
                             dismissModal()
@@ -1261,15 +1280,31 @@ class MainActivity : ComponentActivity() {
                 newlyUnlocked.add(id)
             }
         }
+        val nextTier = DifficultyTier.forLevel(nextLevel)
+        val effectiveHighestLevel = maxOf(board.level, stats.highestUnlockedLevel, nextLevel)
         checkAch(AchievementId.FIRST_PUZZLE, newTotalCompleted >= 1)
+        checkAch(AchievementId.PUZZLES_10, newTotalCompleted >= 10)
+        checkAch(AchievementId.PUZZLES_25, newTotalCompleted >= 25)
+        checkAch(AchievementId.PUZZLES_50, newTotalCompleted >= 50)
         checkAch(AchievementId.PUZZLES_100, newTotalCompleted >= 100)
         checkAch(AchievementId.PUZZLES_500, newTotalCompleted >= 500)
         checkAch(AchievementId.PUZZLES_1000, newTotalCompleted >= 1000)
         checkAch(AchievementId.PUZZLES_10000, newTotalCompleted >= 10000)
         checkAch(AchievementId.PERFECT_PUZZLE, levelMistakes == 0)
+        checkAch(AchievementId.PERFECT_10, newPerfectClears >= 10)
         checkAch(AchievementId.NO_HINT_CLEAR, levelHintsUsed == 0)
         checkAch(AchievementId.FAST_COMPLETION, timeMs <= parFastMs)
         checkAch(AchievementId.LONG_STREAK, newStreak >= 5)
+        checkAch(AchievementId.STREAK_15, newStreak >= 15)
+        checkAch(AchievementId.ARROWS_1000, stats.totalArrowsRemoved >= 1000)
+        checkAch(AchievementId.DAILY_FIRST, updatedDailyDates.isNotEmpty())
+        checkAch(AchievementId.TIER_EASY, effectiveHighestLevel >= 11 || nextTier.ordinal >= DifficultyTier.EASY.ordinal)
+        checkAch(AchievementId.TIER_NORMAL, effectiveHighestLevel >= 31 || nextTier.ordinal >= DifficultyTier.NORMAL.ordinal)
+        checkAch(AchievementId.TIER_ADVANCED, effectiveHighestLevel >= 61 || nextTier.ordinal >= DifficultyTier.ADVANCED.ordinal)
+        checkAch(AchievementId.TIER_EXPERT, effectiveHighestLevel >= 101 || nextTier.ordinal >= DifficultyTier.EXPERT.ordinal)
+        checkAch(AchievementId.TIER_MASTER, effectiveHighestLevel >= 201 || nextTier.ordinal >= DifficultyTier.MASTER.ordinal)
+        checkAch(AchievementId.TIER_GENIUS, effectiveHighestLevel >= 501 || nextTier.ordinal >= DifficultyTier.GENIUS.ordinal)
+        checkAch(AchievementId.TIER_INFINITE, effectiveHighestLevel >= 1001 || nextTier.ordinal >= DifficultyTier.INFINITE_MASTER.ordinal)
 
         stats = stats.copy(
             currentAdventureLevel = if (activeMode == GameMode.INFINITE_ADVENTURE) {
@@ -1655,7 +1690,17 @@ class MainActivity : ComponentActivity() {
             btnRow.addView(makePrimaryButton(this, "NEXT LEVEL", UiColors.NAVY) {
                 soundManager.playButtonClick()
                 val next = summary.level + 1
-                startLevel(next, activeMode, forceNewSeed = (activeMode == GameMode.ENDLESS_CHALLENGE))
+                val nextTier = DifficultyTier.forLevel(next)
+                if (nextTier != summary.tier) {
+                    showTierPromotionOverlay(
+                        fromTier = summary.tier,
+                        toTier = nextTier,
+                        nextLevel = next,
+                        mode = activeMode
+                    )
+                } else {
+                    startLevel(next, activeMode, forceNewSeed = (activeMode == GameMode.ENDLESS_CHALLENGE))
+                }
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
             })
@@ -1663,6 +1708,138 @@ class MainActivity : ComponentActivity() {
         card.addView(btnRow)
 
         showModalCard(card, dismissOnOutsideTap = false)
+    }
+
+    private fun showTierPromotionOverlay(
+        fromTier: DifficultyTier,
+        toTier: DifficultyTier,
+        nextLevel: Int,
+        mode: GameMode
+    ) {
+        soundManager.playLevelComplete()
+        boardView?.triggerCelebrationBurst()
+
+        val tierColor = when (toTier) {
+            DifficultyTier.EASY -> UiColors.SUCCESS_GREEN
+            DifficultyTier.NORMAL -> UiColors.LIGHT_BLUE
+            DifficultyTier.ADVANCED -> Color.parseColor("#6366F1")
+            DifficultyTier.EXPERT -> UiColors.AMBER
+            DifficultyTier.MASTER -> Color.parseColor("#EC4899")
+            DifficultyTier.GENIUS -> Color.parseColor("#8B5CF6")
+            else -> UiColors.NAVY
+        }
+
+        val tierTagline = when (toTier) {
+            DifficultyTier.EASY -> "Longer paths & clever intersections await!"
+            DifficultyTier.NORMAL -> "Multi-step chains & deeper blocking patterns!"
+            DifficultyTier.ADVANCED -> "Dense grids & strategic sequence planning!"
+            DifficultyTier.EXPERT -> "High-complexity mazes for sharp minds!"
+            DifficultyTier.MASTER -> "Intricate interlocking arrow architectures!"
+            DifficultyTier.GENIUS -> "Elite multi-layered puzzle structures!"
+            DifficultyTier.INFINITE_MASTER -> "Endless mastery beyond Level 1,000!"
+            else -> "New challenges unlocked!"
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(24), dp(24), dp(22))
+        }
+
+        card.addView(TextView(this).apply {
+            text = "RANK UP! • NEW TIER UNLOCKED"
+            setTextColor(tierColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            gravity = Gravity.CENTER
+        })
+
+        // Animated sunburst + shockwave + spring hexagonal crest
+        val emblem = TierPromotionEmblemView(this, tierColor).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(136), dp(136)).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(8)
+            }
+        }
+        card.addView(emblem)
+
+        // Tier progression pill: Easy → Normal
+        val pillRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = makeRoundedBg(UiColors.BG_SOFT, 14, UiColors.BORDER_LIGHT, 2, this@MainActivity)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            }
+            alpha = 0f
+            translationY = dp(12).toFloat()
+        }
+        pillRow.addView(TextView(this).apply {
+            text = fromTier.title
+            setTextColor(UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        pillRow.addView(TextView(this).apply {
+            text = "  →  "
+            setTextColor(tierColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        pillRow.addView(TextView(this).apply {
+            text = toTier.title
+            setTextColor(tierColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        card.addView(pillRow)
+
+        val titleView = TextView(this).apply {
+            text = "${toTier.title} Tier"
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            alpha = 0f
+            translationY = dp(10).toFloat()
+        }
+        card.addView(titleView)
+
+        val subView = TextView(this).apply {
+            text = "Level $nextLevel  •  $tierTagline"
+            setTextColor(UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(18))
+            alpha = 0f
+            translationY = dp(10).toFloat()
+        }
+        card.addView(subView)
+
+        val ctaBtn = makePrimaryButton(this, "ENTER ${toTier.title.uppercase()}", tierColor) {
+            soundManager.playButtonClick()
+            startLevel(nextLevel, mode, forceNewSeed = (mode == GameMode.ENDLESS_CHALLENGE))
+        }.apply {
+            layoutParams = fullWidthParams(0)
+            alpha = 0f
+            scaleX = 0.92f
+            scaleY = 0.92f
+        }
+        card.addView(ctaBtn)
+
+        showModalCard(card, dismissOnOutsideTap = false)
+
+        // Staggered entrance choreography
+        pillRow.animate().alpha(1f).translationY(0f).setStartDelay(160L).setDuration(260L).start()
+        titleView.animate().alpha(1f).translationY(0f).setStartDelay(240L).setDuration(260L).start()
+        subView.animate().alpha(1f).translationY(0f).setStartDelay(320L).setDuration(260L).start()
+        ctaBtn.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(400L).setDuration(280L)
+            .setInterpolator(OvershootInterpolator(1.2f)).start()
     }
 
     // =========================================================================
@@ -1859,6 +2036,26 @@ class MainActivity : ComponentActivity() {
                 )
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 layoutParams = fullWidthParams(10)
+
+                val iconPill = FrameLayout(this@MainActivity).apply {
+                    background = makeRoundedBg(
+                        fillColor = if (unlocked) UiColors.BG_WHITE else UiColors.BG_WHITE,
+                        radiusDp = 12,
+                        strokeColor = if (unlocked) UiColors.SUCCESS_GREEN else UiColors.BORDER_LIGHT,
+                        strokeWidthPx = 2,
+                        context = this@MainActivity
+                    )
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                        marginEnd = dp(12)
+                    }
+                    addView(VectorIconView(
+                        this@MainActivity,
+                        IconType.BADGE_TROPHY,
+                        if (unlocked) UiColors.AMBER else UiColors.MUTED,
+                        strokeDp = 2f
+                    ))
+                }
+                addView(iconPill)
 
                 val textCol = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL

@@ -274,19 +274,9 @@ object PuzzleGenerator {
                 cellsWithDist.add(GridCell(r, c) to (dr * dr + dc * dc + rng.nextDouble() * 2.5))
             }
         }
-        // For Normal+ levels (31+), lock ~30% of outer perimeter pointing INWARD first,
-        // then fill center-outward so the outer edges cannot be trivially tapped first!
-        val cellsOrdered: List<GridCell> = if (level >= 31 && rows >= 6 && cols >= 6) {
-            val outsideIn = cellsWithDist.sortedByDescending { it.second }.map { it.first }
-            val insideOut = cellsWithDist.sortedBy { it.second }.map { it.first }
-            val perimeterCount = (outsideIn.size * 0.30).toInt()
-            val combined = ArrayList<GridCell>(outsideIn.size)
-            combined.addAll(outsideIn.take(perimeterCount))
-            combined.addAll(insideOut)
-            combined
-        } else {
-            cellsWithDist.sortedBy { it.second }.map { it.first }
-        }
+        // Always fill strictly center-outward (onion order) so outer layers never seal off
+        // the interior and leave hollow center pockets on large boards (e.g. 45x45, 90x90).
+        val cellsOrdered: List<GridCell> = cellsWithDist.sortedBy { it.second }.map { it.first }
 
         val placedReverseOrder = ArrayList<ArrowPiece>()
         val existingRays = HashMap<Int, Set<GridCell>>()
