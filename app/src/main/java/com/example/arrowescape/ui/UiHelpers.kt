@@ -1,0 +1,743 @@
+package com.example.arrowescape.ui
+
+import android.animation.ObjectAnimator
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.example.arrowescape.model.DifficultyTier
+import com.example.arrowescape.model.TierPerformanceStats
+import kotlin.math.max
+
+object UiColors {
+    var BG_WHITE = Color.parseColor("#FFFFFF")
+    var BG_SOFT = Color.parseColor("#F8FAFC")
+    var CARD_BG = Color.parseColor("#F1F5F9")
+    var BORDER_LIGHT = Color.parseColor("#E2E8F0")
+    var NAVY = Color.parseColor("#0F172A")
+    var NAVY_SOFT = Color.parseColor("#334155")
+    var MUTED = Color.parseColor("#64748B")
+    var LIGHT_BLUE = Color.parseColor("#0EA5E9")
+    var LIGHT_BLUE_SOFT = Color.parseColor("#E0F2FE")
+    var SUCCESS_GREEN = Color.parseColor("#10B981")
+    var SUCCESS_BG = Color.parseColor("#ECFDF5")
+    var ERROR_RED = Color.parseColor("#EF4444")
+    var ERROR_BG = Color.parseColor("#FEF2F2")
+    var AMBER = Color.parseColor("#D97706")
+    var AMBER_BG = Color.parseColor("#FFFBEB")
+    var PRIMARY_BTN_TEXT = Color.WHITE
+
+    fun applyDarkMode(dark: Boolean) {
+        if (dark) {
+            BG_WHITE = Color.parseColor("#0B1120")
+            BG_SOFT = Color.parseColor("#111827")
+            CARD_BG = Color.parseColor("#1E293B")
+            BORDER_LIGHT = Color.parseColor("#334155")
+            NAVY = Color.parseColor("#F8FAFC")
+            NAVY_SOFT = Color.parseColor("#CBD5E1")
+            MUTED = Color.parseColor("#94A3B8")
+            LIGHT_BLUE = Color.parseColor("#38BDF8")
+            LIGHT_BLUE_SOFT = Color.parseColor("#0C4A6E")
+            SUCCESS_GREEN = Color.parseColor("#34D399")
+            SUCCESS_BG = Color.parseColor("#064E3B")
+            ERROR_RED = Color.parseColor("#F87171")
+            ERROR_BG = Color.parseColor("#450A0A")
+            AMBER = Color.parseColor("#FBBF24")
+            AMBER_BG = Color.parseColor("#451A03")
+            PRIMARY_BTN_TEXT = Color.parseColor("#0F172A")
+        } else {
+            BG_WHITE = Color.parseColor("#FFFFFF")
+            BG_SOFT = Color.parseColor("#F8FAFC")
+            CARD_BG = Color.parseColor("#F1F5F9")
+            BORDER_LIGHT = Color.parseColor("#E2E8F0")
+            NAVY = Color.parseColor("#0F172A")
+            NAVY_SOFT = Color.parseColor("#334155")
+            MUTED = Color.parseColor("#64748B")
+            LIGHT_BLUE = Color.parseColor("#0EA5E9")
+            LIGHT_BLUE_SOFT = Color.parseColor("#E0F2FE")
+            SUCCESS_GREEN = Color.parseColor("#10B981")
+            SUCCESS_BG = Color.parseColor("#ECFDF5")
+            ERROR_RED = Color.parseColor("#EF4444")
+            ERROR_BG = Color.parseColor("#FEF2F2")
+            AMBER = Color.parseColor("#D97706")
+            AMBER_BG = Color.parseColor("#FFFBEB")
+            PRIMARY_BTN_TEXT = Color.WHITE
+        }
+    }
+}
+
+fun Context.dp(value: Int): Int =
+    TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        resources.displayMetrics
+    ).toInt()
+
+fun makeRoundedBg(
+    fillColor: Int,
+    radiusDp: Int,
+    strokeColor: Int? = null,
+    strokeWidthPx: Int = 2,
+    context: Context
+): GradientDrawable {
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = context.dp(radiusDp).toFloat()
+        setColor(fillColor)
+        if (strokeColor != null) {
+            setStroke(strokeWidthPx, strokeColor)
+        }
+    }
+}
+
+fun makeRippleBg(
+    fillColor: Int,
+    radiusDp: Int,
+    strokeColor: Int? = null,
+    strokeWidthPx: Int = 2,
+    rippleColor: Int = Color.parseColor("#1A0F172A"),
+    context: Context
+): Drawable {
+    val content = makeRoundedBg(fillColor, radiusDp, strokeColor, strokeWidthPx, context = context)
+    return RippleDrawable(ColorStateList.valueOf(rippleColor), content, null)
+}
+
+fun attachSpringTouch(view: View) {
+    view.setOnTouchListener { v, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(75L).start()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                v.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(160L)
+                    .setInterpolator(OvershootInterpolator(1.6f))
+                    .start()
+            }
+        }
+        false
+    }
+}
+
+fun pulseView(view: View, scale: Float = 1.10f) {
+    view.animate().cancel()
+    view.scaleX = 1f
+    view.scaleY = 1f
+    view.animate()
+        .scaleX(scale)
+        .scaleY(scale)
+        .setDuration(100L)
+        .withEndAction {
+            view.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(150L)
+                .setInterpolator(OvershootInterpolator(1.5f))
+                .start()
+        }
+        .start()
+}
+
+fun shakeView(view: View) {
+    ObjectAnimator.ofFloat(view, "translationX", 0f, -10f, 10f, -6f, 6f, -3f, 0f).apply {
+        duration = 280L
+        start()
+    }
+}
+
+fun spinView(view: View, degrees: Float = 360f) {
+    view.animate().cancel()
+    view.rotation = 0f
+    view.animate()
+        .rotation(degrees)
+        .setDuration(300L)
+        .setInterpolator(OvershootInterpolator(1.1f))
+        .withEndAction { view.rotation = 0f }
+        .start()
+}
+
+fun makePrimaryButton(
+    context: Context,
+    text: String,
+    fillColor: Int = UiColors.NAVY,
+    textColor: Int = UiColors.PRIMARY_BTN_TEXT,
+    onClick: () -> Unit
+): TextView {
+    return TextView(context).apply {
+        this.text = text
+        setTextColor(textColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = makeRippleBg(
+            fillColor = fillColor,
+            radiusDp = 14,
+            rippleColor = Color.parseColor("#2AFFFFFF"),
+            context = context
+        )
+        elevation = context.dp(1).toFloat()
+        setPadding(context.dp(18), context.dp(13), context.dp(18), context.dp(13))
+        isClickable = true
+        isFocusable = true
+        attachSpringTouch(this)
+        setOnClickListener { onClick() }
+    }
+}
+
+fun makeSecondaryButton(
+    context: Context,
+    text: String,
+    fillColor: Int = UiColors.BG_SOFT,
+    textColor: Int = UiColors.NAVY,
+    strokeColor: Int? = UiColors.BORDER_LIGHT,
+    onClick: () -> Unit
+): TextView {
+    return TextView(context).apply {
+        this.text = text
+        setTextColor(textColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = makeRippleBg(
+            fillColor = fillColor,
+            radiusDp = 12,
+            strokeColor = strokeColor,
+            strokeWidthPx = 2,
+            context = context
+        )
+        setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+        isClickable = true
+        isFocusable = true
+        attachSpringTouch(this)
+        setOnClickListener { onClick() }
+    }
+}
+
+enum class IconType {
+    LOGO_ARROW, HINT, UNDO, RESTART, SOLVE, CHECK, PAUSE, SETTINGS, BACK, CHEVRON_RIGHT, MINUS, PLUS
+}
+
+class VectorIconView(
+    context: Context,
+    private val iconType: IconType,
+    private var iconColor: Int = UiColors.NAVY,
+    private val strokeDp: Float = 2f
+) : View(context) {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = iconColor
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = iconColor
+        style = Paint.Style.FILL
+    }
+    private val path = Path()
+    private val arcRect = RectF()
+
+    fun setIconColor(color: Int) {
+        iconColor = color
+        paint.color = color
+        fillPaint.color = color
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val s = minOf(w, h)
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = s * 0.34f
+        paint.strokeWidth = context.dp(1) * strokeDp
+
+        path.reset()
+        when (iconType) {
+            IconType.LOGO_ARROW -> {
+                // Sleek rounded arrow pointing right
+                path.moveTo(cx - r * 0.9f, cy)
+                path.lineTo(cx + r * 0.7f, cy)
+                path.moveTo(cx + r * 0.2f, cy - r * 0.55f)
+                path.lineTo(cx + r * 0.8f, cy)
+                path.lineTo(cx + r * 0.2f, cy + r * 0.55f)
+                canvas.drawPath(path, paint)
+            }
+            IconType.PAUSE -> {
+                val dx = r * 0.36f
+                val dy = r * 0.68f
+                canvas.drawLine(cx - dx, cy - dy, cx - dx, cy + dy, paint)
+                canvas.drawLine(cx + dx, cy - dy, cx + dx, cy + dy, paint)
+            }
+            IconType.SETTINGS -> {
+                // Minimal 3-slider icon (clean & modern)
+                val y1 = cy - r * 0.55f
+                val y2 = cy
+                val y3 = cy + r * 0.55f
+                canvas.drawLine(cx - r, y1, cx + r, y1, paint)
+                canvas.drawLine(cx - r, y2, cx + r, y2, paint)
+                canvas.drawLine(cx - r, y3, cx + r, y3, paint)
+                canvas.drawCircle(cx - r * 0.35f, y1, s * 0.08f, fillPaint)
+                canvas.drawCircle(cx + r * 0.35f, y2, s * 0.08f, fillPaint)
+                canvas.drawCircle(cx - r * 0.20f, y3, s * 0.08f, fillPaint)
+            }
+            IconType.HINT -> {
+                // Clean 4-point sparkle + dot
+                path.moveTo(cx, cy - r)
+                path.quadTo(cx, cy, cx + r, cy)
+                path.quadTo(cx, cy, cx, cy + r)
+                path.quadTo(cx, cy, cx - r, cy)
+                path.quadTo(cx, cy, cx, cy - r)
+                canvas.drawPath(path, paint)
+            }
+            IconType.UNDO -> {
+                // Classic curved return-left arrow
+                path.moveTo(cx - r * 0.72f, cy - r * 0.15f)
+                path.lineTo(cx + r * 0.22f, cy - r * 0.15f)
+                arcRect.set(cx - r * 0.25f, cy - r * 0.15f, cx + r * 0.75f, cy + r * 0.72f)
+                path.addArc(arcRect, -90f, 180f)
+                path.lineTo(cx - r * 0.30f, cy + r * 0.72f)
+                canvas.drawPath(path, paint)
+
+                // Bold left-pointing chevron head
+                path.reset()
+                path.moveTo(cx - r * 0.28f, cy - r * 0.58f)
+                path.lineTo(cx - r * 0.78f, cy - r * 0.15f)
+                path.lineTo(cx - r * 0.28f, cy + r * 0.28f)
+                canvas.drawPath(path, paint)
+            }
+            IconType.RESTART -> {
+                // Crisp 285-degree clockwise refresh loop
+                arcRect.set(cx - r * 0.80f, cy - r * 0.80f, cx + r * 0.80f, cy + r * 0.80f)
+                path.addArc(arcRect, -35f, 285f)
+                canvas.drawPath(path, paint)
+
+                // Crisp clockwise arrowhead at top-right
+                path.reset()
+                val ax = cx + r * 0.66f
+                val ay = cy - r * 0.46f
+                path.moveTo(ax - r * 0.44f, ay - r * 0.04f)
+                path.lineTo(ax, ay)
+                path.lineTo(ax + r * 0.04f, ay - r * 0.44f)
+                canvas.drawPath(path, paint)
+            }
+            IconType.SOLVE -> {
+                // Concentric target ring + center dot
+                canvas.drawCircle(cx, cy, r * 0.85f, paint)
+                canvas.drawCircle(cx, cy, r * 0.30f, fillPaint)
+            }
+            IconType.CHECK -> {
+                path.moveTo(cx - r * 0.78f, cy + r * 0.05f)
+                path.lineTo(cx - r * 0.18f, cy + r * 0.62f)
+                path.lineTo(cx + r * 0.82f, cy - r * 0.55f)
+                canvas.drawPath(path, paint)
+            }
+            IconType.BACK -> {
+                path.moveTo(cx + r * 0.70f, cy)
+                path.lineTo(cx - r * 0.65f, cy)
+                path.moveTo(cx - r * 0.10f, cy - r * 0.55f)
+                path.lineTo(cx - r * 0.70f, cy)
+                path.lineTo(cx - r * 0.10f, cy + r * 0.55f)
+                canvas.drawPath(path, paint)
+            }
+            IconType.CHEVRON_RIGHT -> {
+                path.moveTo(cx - r * 0.28f, cy - r * 0.58f)
+                path.lineTo(cx + r * 0.34f, cy)
+                path.lineTo(cx - r * 0.28f, cy + r * 0.58f)
+                canvas.drawPath(path, paint)
+            }
+            IconType.MINUS -> {
+                canvas.drawLine(cx - r * 0.70f, cy, cx + r * 0.70f, cy, paint)
+            }
+            IconType.PLUS -> {
+                canvas.drawLine(cx - r * 0.70f, cy, cx + r * 0.70f, cy, paint)
+                canvas.drawLine(cx, cy - r * 0.70f, cx, cy + r * 0.70f, paint)
+            }
+        }
+    }
+}
+
+fun makeCircleIconButton(
+    context: Context,
+    iconType: IconType,
+    fillColor: Int = UiColors.BG_SOFT,
+    iconColor: Int = UiColors.NAVY,
+    onClick: () -> Unit
+): android.widget.FrameLayout {
+    val size = context.dp(38)
+    return android.widget.FrameLayout(context).apply {
+        background = makeRippleBg(
+            fillColor = fillColor,
+            radiusDp = 19,
+            strokeColor = UiColors.BORDER_LIGHT,
+            strokeWidthPx = 2,
+            context = context
+        )
+        layoutParams = LinearLayout.LayoutParams(size, size)
+        isClickable = true
+        isFocusable = true
+        attachSpringTouch(this)
+        setOnClickListener { onClick() }
+
+        addView(VectorIconView(context, iconType, iconColor, strokeDp = 2f).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        })
+    }
+}
+
+fun makeDockActionItem(
+    context: Context,
+    iconType: IconType,
+    labelText: String,
+    highlight: Boolean = false,
+    onClick: () -> Unit
+): LinearLayout {
+    return LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        background = makeRippleBg(
+            fillColor = if (highlight) UiColors.LIGHT_BLUE_SOFT else Color.TRANSPARENT,
+            radiusDp = 12,
+            context = context
+        )
+        setPadding(context.dp(4), context.dp(8), context.dp(4), context.dp(8))
+        isClickable = true
+        isFocusable = true
+        attachSpringTouch(this)
+        setOnClickListener { onClick() }
+
+        addView(VectorIconView(
+            context,
+            iconType,
+            iconColor = if (highlight) UiColors.LIGHT_BLUE else UiColors.NAVY,
+            strokeDp = 1.9f
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(context.dp(22), context.dp(22))
+        })
+        addView(TextView(context).apply {
+            text = labelText
+            setTextColor(if (highlight) UiColors.NAVY else UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, context.dp(3), 0, 0)
+        })
+    }
+}
+
+fun makeModeCard(
+    context: Context,
+    title: String,
+    subtitle: String,
+    accentColor: Int,
+    onClick: () -> Unit
+): LinearLayout {
+    return LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = makeRippleBg(
+            fillColor = UiColors.BG_WHITE,
+            radiusDp = 16,
+            strokeColor = UiColors.BORDER_LIGHT,
+            strokeWidthPx = 2,
+            context = context
+        )
+        elevation = context.dp(1).toFloat()
+        setPadding(context.dp(16), context.dp(14), context.dp(14), context.dp(14))
+        isClickable = true
+        isFocusable = true
+        attachSpringTouch(this)
+        setOnClickListener { onClick() }
+
+        val accentBar = View(context).apply {
+            background = makeRoundedBg(accentColor, 4, context = context)
+            layoutParams = LinearLayout.LayoutParams(context.dp(4), context.dp(32)).apply {
+                marginEnd = context.dp(14)
+            }
+        }
+        addView(accentBar)
+
+        val textCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        textCol.addView(TextView(context).apply {
+            text = title
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        textCol.addView(TextView(context).apply {
+            text = subtitle
+            setTextColor(UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, context.dp(2), 0, 0)
+        })
+        addView(textCol)
+
+        addView(VectorIconView(context, IconType.CHEVRON_RIGHT, UiColors.MUTED, strokeDp = 1.9f).apply {
+            layoutParams = LinearLayout.LayoutParams(context.dp(20), context.dp(20))
+        })
+    }
+}
+
+fun makeStyledInput(context: Context, hintText: String, initialText: String = ""): EditText {
+    return EditText(context).apply {
+        hint = hintText
+        setText(initialText)
+        setTextColor(UiColors.NAVY)
+        setHintTextColor(UiColors.MUTED)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+        background = makeRoundedBg(UiColors.BG_SOFT, 12, UiColors.BORDER_LIGHT, 2, context)
+        setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
+    }
+}
+
+fun makeStatRow(context: Context, label: String, value: String): LinearLayout {
+    return LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
+        background = makeRoundedBg(UiColors.BG_SOFT, 10, UiColors.BORDER_LIGHT, 1, context = context)
+
+        val labelView = TextView(context).apply {
+            text = label
+            setTextColor(UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val valueView = TextView(context).apply {
+            text = value
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        addView(labelView)
+        addView(valueView)
+    }
+}
+
+class SleekProgressView(context: Context) : View(context) {
+    private var progressPct: Float = 0f
+    private var animator: ObjectAnimator? = null
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = UiColors.BORDER_LIGHT
+        style = Paint.Style.FILL
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = UiColors.LIGHT_BLUE
+        style = Paint.Style.FILL
+    }
+    private val rect = RectF()
+
+    fun setProgressSmooth(targetPct: Int) {
+        val clamped = targetPct.coerceIn(0, 100).toFloat()
+        animator?.cancel()
+        animator = ObjectAnimator.ofFloat(this, "animatedProgress", progressPct, clamped).apply {
+            duration = 240L
+            interpolator = DecelerateInterpolator()
+            start()
+        }
+    }
+
+    @Suppress("unused")
+    fun setAnimatedProgress(value: Float) {
+        progressPct = value
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val h = height.toFloat()
+        val w = width.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val r = h / 2f
+        rect.set(0f, 0f, w, h)
+        canvas.drawRoundRect(rect, r, r, trackPaint)
+        if (progressPct > 0f) {
+            val fillW = (w * (progressPct / 100f)).coerceAtLeast(h)
+            rect.set(0f, 0f, fillW.coerceAtMost(w), h)
+            canvas.drawRoundRect(rect, r, r, fillPaint)
+        }
+    }
+}
+
+fun formatDuration(millis: Long): String {
+    val totalSec = (millis / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return String.format("%02d:%02d", mins, secs)
+}
+
+class ToggleSwitchView(
+    context: Context,
+    initialChecked: Boolean,
+    private val onToggle: (Boolean) -> Unit
+) : View(context) {
+
+    private var checked: Boolean = initialChecked
+    private var thumbPos: Float = if (initialChecked) 1f else 0f
+    private var animator: ObjectAnimator? = null
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val trackBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = context.dp(1).toFloat()
+    }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val thumbBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#330F172A")
+        style = Paint.Style.STROKE
+        strokeWidth = context.dp(1).toFloat()
+    }
+    private val trackRect = RectF()
+
+    init {
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            checked = !checked
+            animateThumb(if (checked) 1f else 0f)
+            onToggle(checked)
+        }
+    }
+
+    private fun animateThumb(target: Float) {
+        animator?.cancel()
+        animator = ObjectAnimator.ofFloat(this, "thumbProgress", thumbPos, target).apply {
+            duration = 170L
+            interpolator = DecelerateInterpolator()
+            start()
+        }
+    }
+
+    @Suppress("unused")
+    fun setThumbProgress(value: Float) {
+        thumbPos = value
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val r = h / 2f
+        trackRect.set(0f, 0f, w, h)
+        trackPaint.color = if (thumbPos > 0.5f) UiColors.LIGHT_BLUE else Color.parseColor("#94A3B8")
+        trackBorderPaint.color = if (thumbPos > 0.5f) UiColors.LIGHT_BLUE else Color.parseColor("#64748B")
+        canvas.drawRoundRect(trackRect, r, r, trackPaint)
+        canvas.drawRoundRect(trackRect, r, r, trackBorderPaint)
+
+        val pad = context.dp(3).toFloat()
+        val thumbRadius = (h - pad * 2f) / 2f
+        val minCx = pad + thumbRadius
+        val maxCx = w - pad - thumbRadius
+        val cx = minCx + (maxCx - minCx) * thumbPos
+        val cy = h / 2f
+
+        canvas.drawCircle(cx, cy, thumbRadius, thumbPaint)
+        canvas.drawCircle(cx, cy, thumbRadius, thumbBorderPaint)
+    }
+}
+
+class TierPerformanceChartView(
+    context: Context,
+    private val tierStats: Map<DifficultyTier, TierPerformanceStats>
+) : View(context) {
+
+    private val barTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = UiColors.CARD_BG
+        style = Paint.Style.FILL
+    }
+    private val barFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = UiColors.LIGHT_BLUE
+        style = Paint.Style.FILL
+    }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = UiColors.NAVY_SOFT
+        textSize = context.dp(11).toFloat()
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    }
+    private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = UiColors.NAVY
+        textSize = context.dp(11).toFloat()
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.RIGHT
+    }
+    private val rect = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val tiers = DifficultyTier.entries
+        val rowHeight = h / tiers.size.toFloat()
+        val maxCompleted = max(1, tiers.maxOf { tierStats[it]?.completed ?: 0 })
+
+        val labelWidth = w * 0.34f
+        val valueWidth = w * 0.24f
+        val barLeft = labelWidth + context.dp(6)
+        val barRight = w - valueWidth - context.dp(6)
+        val barMaxW = (barRight - barLeft).coerceAtLeast(10f)
+        val barH = (rowHeight * 0.42f).coerceIn(context.dp(6).toFloat(), context.dp(14).toFloat())
+
+        for (i in tiers.indices) {
+            val tier = tiers[i]
+            val st = tierStats[tier]
+            val count = st?.completed ?: 0
+            val avgSec = ((st?.averageTimeMillis ?: 0L) / 1000L)
+            val centerY = rowHeight * (i + 0.5f)
+            val textY = centerY + context.dp(4)
+
+            canvas.drawText(tier.title, 0f, textY, labelPaint)
+
+            val barTop = centerY - barH / 2f
+            rect.set(barLeft, barTop, barRight, barTop + barH)
+            canvas.drawRoundRect(rect, barH / 2f, barH / 2f, barTrackPaint)
+
+            if (count > 0) {
+                val fillW = (barMaxW * (count.toFloat() / maxCompleted.toFloat())).coerceAtLeast(barH)
+                rect.set(barLeft, barTop, (barLeft + fillW).coerceAtMost(barRight), barTop + barH)
+                canvas.drawRoundRect(rect, barH / 2f, barH / 2f, barFillPaint)
+            }
+
+            val summaryText = if (count > 0) "$count (${avgSec}s)" else "0"
+            canvas.drawText(summaryText, w, textY, valuePaint)
+        }
+    }
+}
