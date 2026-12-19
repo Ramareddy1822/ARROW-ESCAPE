@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace 'com.example.arrowescape'
+    namespace 'com.sr.arrowescape'
     compileSdk 37
 
     defaultConfig {
-        applicationId "com.example.arrowescape"
+        applicationId "com.sr.arrowescape"
         minSdk 24
         targetSdk 36
         versionCode 1
@@ -17,10 +17,35 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "environment"
+    productFlavors {
+        uat {
+            dimension "environment"
+            applicationIdSuffix ".uat"
+            versionNameSuffix "-uat"
+            resValue "string", "app_name", "ARROW ESCAPE (UAT)"
+            buildConfigField "String", "ENV_NAME", '"UAT"'
+            buildConfigField "boolean", "IS_UAT", "true"
+        }
+        prod {
+            dimension "environment"
+            resValue "string", "app_name", "ARROW ESCAPE"
+            buildConfigField "String", "ENV_NAME", '"PROD"'
+            buildConfigField "boolean", "IS_UAT", "false"
+        }
+    }
+
     buildTypes {
-        release {
+        debug {
             minifyEnabled false
+            shrinkResources false
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Signs with debug key locally so prodRelease can run on devices; replace with your release keystore for Play Store.
+            signingConfig signingConfigs.debug
         }
     }
     compileOptions {
@@ -29,6 +54,8 @@ android {
     }
     buildFeatures {
         compose true
+        buildConfig true
+        resValues true
     }
 }
 

@@ -1,11 +1,11 @@
-package com.example.arrowescape
+package com.sr.arrowescape
 
-import com.example.arrowescape.engine.DifficultyEvaluator
-import com.example.arrowescape.engine.PuzzleGenerator
-import com.example.arrowescape.engine.PuzzleSolver
-import com.example.arrowescape.engine.PuzzleValidator
-import com.example.arrowescape.model.DifficultyTier
-import com.example.arrowescape.model.MoveRecord
+import com.sr.arrowescape.engine.DifficultyEvaluator
+import com.sr.arrowescape.engine.PuzzleGenerator
+import com.sr.arrowescape.engine.PuzzleSolver
+import com.sr.arrowescape.engine.PuzzleValidator
+import com.sr.arrowescape.model.DifficultyTier
+import com.sr.arrowescape.model.MoveRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

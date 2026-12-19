@@ -1,6 +1,6 @@
-package com.example.arrowescape.engine
+package com.sr.arrowescape.engine
 
-import com.example.arrowescape.model.ArrowPiece
+import com.sr.arrowescape.model.ArrowPiece
 
 object PuzzleSolver {
 

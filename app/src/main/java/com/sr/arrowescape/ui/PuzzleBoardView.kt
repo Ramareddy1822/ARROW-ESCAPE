@@ -1,4 +1,4 @@
-package com.example.arrowescape.ui
+package com.sr.arrowescape.ui
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -20,9 +20,9 @@ import android.view.ViewConfiguration
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
-import com.example.arrowescape.model.ArrowPiece
-import com.example.arrowescape.model.BoardTheme
-import com.example.arrowescape.model.Direction
+import com.sr.arrowescape.model.ArrowPiece
+import com.sr.arrowescape.model.BoardTheme
+import com.sr.arrowescape.model.Direction
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
@@ -966,7 +966,7 @@ class PuzzleBoardView @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
-    private fun findTappedArrow(screenX: Float, screenY: Float): Pair<ArrowPiece, com.example.arrowescape.model.GridCell>? {
+    private fun findTappedArrow(screenX: Float, screenY: Float): Pair<ArrowPiece, com.sr.arrowescape.model.GridCell>? {
         val boardX = (screenX - panX) / zoomScale
         val boardY = (screenY - panY) / zoomScale
         val col = ((boardX - boardLeft) / cellSizePx).toInt()
@@ -977,14 +977,14 @@ class PuzzleBoardView @JvmOverloads constructor(
                 arrow.cells.any { it.row == row && it.col == col }
             }
             if (exact != null) {
-                return exact to com.example.arrowescape.model.GridCell(row, col)
+                return exact to com.sr.arrowescape.model.GridCell(row, col)
             }
         }
 
         // Nearest-cell fallback for high-density or zoomed-out boards
         val maxDist = cellSizePx * 0.68f
         var bestArrow: ArrowPiece? = null
-        var bestCell: com.example.arrowescape.model.GridCell? = null
+        var bestCell: com.sr.arrowescape.model.GridCell? = null
         var bestDist = maxDist
         for (arrow in activeArrows) {
             for (cell in arrow.cells) {

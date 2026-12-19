@@ -1,4 +1,4 @@
-package com.example.arrowescape.model
+package com.sr.arrowescape.model
 
 enum class Direction(val dr: Int, val dc: Int, val label: String) {
     UP(-1, 0, "UP"),

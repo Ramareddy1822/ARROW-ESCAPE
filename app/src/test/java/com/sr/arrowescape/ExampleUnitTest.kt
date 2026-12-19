@@ -1,4 +1,4 @@
-package com.example.arrowescape
+package com.sr.arrowescape
 
 import org.junit.Test
 

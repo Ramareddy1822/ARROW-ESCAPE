@@ -1,4 +1,4 @@
-package com.example.arrowescape.ui.theme
+package com.sr.arrowescape.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

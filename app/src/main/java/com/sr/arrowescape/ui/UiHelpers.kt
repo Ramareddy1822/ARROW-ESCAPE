@@ -1,4 +1,4 @@
-package com.example.arrowescape.ui
+package com.sr.arrowescape.ui
 
 import android.animation.ObjectAnimator
 import android.content.Context
@@ -21,8 +21,8 @@ import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.example.arrowescape.model.DifficultyTier
-import com.example.arrowescape.model.TierPerformanceStats
+import com.sr.arrowescape.model.DifficultyTier
+import com.sr.arrowescape.model.TierPerformanceStats
 import kotlin.math.max
 
 object UiColors {

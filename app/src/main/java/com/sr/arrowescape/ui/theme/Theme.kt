@@ -1,4 +1,4 @@
-package com.example.arrowescape.ui.theme
+package com.sr.arrowescape.ui.theme
 
 import android.app.Activity
 import android.os.Build

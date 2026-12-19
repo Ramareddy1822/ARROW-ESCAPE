@@ -1,8 +1,8 @@
-package com.example.arrowescape.engine
+package com.sr.arrowescape.engine
 
-import com.example.arrowescape.model.DifficultyMetrics
-import com.example.arrowescape.model.DifficultyTier
-import com.example.arrowescape.model.PuzzleBoard
+import com.sr.arrowescape.model.DifficultyMetrics
+import com.sr.arrowescape.model.DifficultyTier
+import com.sr.arrowescape.model.PuzzleBoard
 import kotlin.math.abs
 
 data class ValidationResult(
