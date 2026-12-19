@@ -315,15 +315,25 @@ class GameStorage(private val context: Context) {
         prefs.edit().remove(KEY_ACTIVE_SESSION).apply()
     }
 
+    fun saveLanguageCode(code: String) {
+        prefs.edit().putString(KEY_LANGUAGE_CODE, code).apply()
+    }
+
+    fun loadLanguageCode(): String? = prefs.getString(KEY_LANGUAGE_CODE, null)
+
     fun resetAllProgress() {
         val sound = prefs.getBoolean(KEY_SOUND_ENABLED, true)
         val vib = prefs.getBoolean(KEY_VIBRATION_ENABLED, true)
         val theme = prefs.getString(KEY_BOARD_THEME, BoardTheme.CLASSIC_LIGHT.name)
+        val lang = prefs.getString(KEY_LANGUAGE_CODE, null)
         prefs.edit().clear()
             .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
             .putBoolean(KEY_SOUND_ENABLED, sound)
             .putBoolean(KEY_VIBRATION_ENABLED, vib)
             .putString(KEY_BOARD_THEME, theme)
+            .apply {
+                if (lang != null) putString(KEY_LANGUAGE_CODE, lang)
+            }
             .apply()
         cachedHistory = JSONObject()
         if (historyFile.exists()) {
@@ -360,5 +370,6 @@ class GameStorage(private val context: Context) {
         private const val KEY_LEVEL_SEEDS = "level_seeds"
         private const val KEY_RECENT_SIGNATURES = "recent_signatures"
         private const val KEY_ACTIVE_SESSION = "active_session"
+        private const val KEY_LANGUAGE_CODE = "app_language_code"
     }
 }

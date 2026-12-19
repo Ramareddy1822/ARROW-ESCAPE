@@ -4,18 +4,33 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Main bold white arrow pointing right -->
+
+    <!-- Subtle rounded frame inside safe zone -->
     <path
-        android:pathData="M30,44 L72,44 M58,31 L73,44 L58,57"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="6.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <!-- Interlocking light-blue arrow pointing up-left -->
-    <path
-        android:pathData="M78,66 L42,66 L42,56 M34,63 L42,53 L50,63"
+        android:fillColor="#00000000"
+        android:pathData="M34,26 L74,26 Q82,26 82,34 L82,74 Q82,82 74,82 L34,82 Q26,82 26,74 L26,34 Q26,26 34,26 Z"
+        android:strokeAlpha="0.22"
         android:strokeColor="#38BDF8"
-        android:strokeWidth="5.5"
+        android:strokeWidth="1.6" />
+
+    <!-- Primary White Escaping Arrow (top lane, pointing right) -->
+    <path
+        android:pathData="M32,41 L66,41"
+        android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:strokeWidth="5.4" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M78,41 L63,32 Q61.5,31.2 61.5,33 L61.5,49 Q61.5,50.8 63,50 Z" />
+
+    <!-- Interlocking Sky-Blue Arrow (bottom lane turning up toward top lane) -->
+    <path
+        android:pathData="M74,67 L43,67 L43,56"
+        android:strokeColor="#38BDF8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.0" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M43,46.5 L35.5,58 Q34.7,59.4 36.4,59.4 L49.6,59.4 Q51.3,59.4 50.5,58 Z" />
 </vector>

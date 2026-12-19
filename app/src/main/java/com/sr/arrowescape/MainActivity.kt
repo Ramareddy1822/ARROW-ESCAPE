@@ -1,9 +1,11 @@
 package com.sr.arrowescape
 
 import android.animation.ValueAnimator
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +32,8 @@ import java.text.NumberFormat
 import com.sr.arrowescape.audio.SoundManager
 import com.sr.arrowescape.engine.PuzzleGenerator
 import com.sr.arrowescape.engine.PuzzleSolver
+import com.sr.arrowescape.i18n.AppLanguage
+import com.sr.arrowescape.i18n.AppStrings
 import com.sr.arrowescape.model.AchievementId
 import com.sr.arrowescape.model.ArrowPiece
 import com.sr.arrowescape.model.BoardTheme
@@ -138,6 +142,8 @@ class MainActivity : ComponentActivity() {
         storage = GameStorage(this)
         soundManager = SoundManager(this)
         stats = storage.loadStats()
+        AppStrings.currentLanguage = AppLanguage.fromCode(storage.loadLanguageCode())
+            ?: AppLanguage.fromSystemLocale()
         soundManager.soundEnabled = stats.soundEnabled
         soundManager.vibrationEnabled = stats.vibrationEnabled
         UiColors.applyDarkMode(stats.darkMode)
@@ -197,7 +203,7 @@ class MainActivity : ComponentActivity() {
                             exitToast?.cancel()
                             exitToast = Toast.makeText(
                                 this@MainActivity,
-                                "Press back again to exit",
+                                AppStrings.get("press_back_exit"),
                                 Toast.LENGTH_SHORT
                             ).also { it.show() }
                         }
@@ -495,7 +501,7 @@ class MainActivity : ComponentActivity() {
         container.addView(
             makeModeCard(
                 this,
-                title = "Infinite Adventure",
+                title = AppStrings.get("infinite_adventure"),
                 subtitle = "Play Level ${stats.currentAdventureLevel} • Progressive difficulty",
                 accentColor = UiColors.NAVY
             ) {
@@ -509,7 +515,7 @@ class MainActivity : ComponentActivity() {
         container.addView(
             makeModeCard(
                 this,
-                title = if (dailyDone) "Daily Puzzle • Completed" else "Daily Puzzle",
+                title = if (dailyDone) "${AppStrings.get("daily_puzzle")} • ${AppStrings.get("daily_done")}" else AppStrings.get("daily_puzzle"),
                 subtitle = "$todayKey • Same global puzzle for everyone today",
                 accentColor = if (dailyDone) UiColors.SUCCESS_GREEN else UiColors.AMBER
             ) {
@@ -521,7 +527,7 @@ class MainActivity : ComponentActivity() {
         container.addView(
             makeModeCard(
                 this,
-                title = "Endless Challenge",
+                title = AppStrings.get("endless_challenge"),
                 subtitle = "Continuous puzzles • Track speed, streak & accuracy",
                 accentColor = UiColors.LIGHT_BLUE
             ) {
@@ -538,7 +544,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = fullWidthParams(bottomMarginDp = 10)
         }
-        val levelSelectBtn = makeSecondaryButton(this, "Levels") {
+        val levelSelectBtn = makeSecondaryButton(this, AppStrings.get("levels")) {
             soundManager.playButtonClick()
             showLevelSelectScreen()
         }.apply {
@@ -546,7 +552,7 @@ class MainActivity : ComponentActivity() {
                 marginEnd = dp(8)
             }
         }
-        val statsBtn = makeSecondaryButton(this, "Stats") {
+        val statsBtn = makeSecondaryButton(this, AppStrings.get("stats")) {
             soundManager.playButtonClick()
             showStatsScreen()
         }.apply {
@@ -554,7 +560,7 @@ class MainActivity : ComponentActivity() {
                 marginEnd = dp(8)
             }
         }
-        val achBtn = makeSecondaryButton(this, "Badges") {
+        val achBtn = makeSecondaryButton(this, AppStrings.get("badges")) {
             soundManager.playButtonClick()
             showAchievementsScreen()
         }.apply {
@@ -562,7 +568,7 @@ class MainActivity : ComponentActivity() {
                 marginEnd = dp(8)
             }
         }
-        val settingsBtn = makeSecondaryButton(this, "Settings") {
+        val settingsBtn = makeSecondaryButton(this, AppStrings.get("settings")) {
             soundManager.playButtonClick()
             showSettingsScreen()
         }.apply {
@@ -1374,19 +1380,19 @@ class MainActivity : ComponentActivity() {
         val removed = (total - remaining).coerceAtLeast(0)
         val pct = ((removed * 100f) / total).toInt().coerceIn(0, 100)
 
-        topLevelText?.text = if (activeMode == GameMode.DAILY_PUZZLE) "DAILY PUZZLE" else "LEVEL ${board.level}"
+        topLevelText?.text = if (activeMode == GameMode.DAILY_PUZZLE) AppStrings.get("daily_puzzle").uppercase() else AppStrings.get("level_n", board.level)
         val tagPrefix = when {
             activeMode == GameMode.DAILY_PUZZLE -> activeDailyDateKey ?: "Daily"
             board.isMilestone -> "Milestone • ${board.tier.title}"
             else -> board.tier.title
         }
         topTierText?.text = "$tagPrefix • ${board.gridRows}×${board.gridCols}"
-        topScoreText?.text = "Score\n${NumberFormat.getIntegerInstance().format(stats.totalScore)}"
-        topMistakesText?.text = "Mistakes\n$levelMistakes"
+        topScoreText?.text = "${AppStrings.get("score")}\n${NumberFormat.getIntegerInstance().format(stats.totalScore)}"
+        topMistakesText?.text = "${AppStrings.get("mistakes")}\n$levelMistakes"
         topMistakesText?.setTextColor(if (levelMistakes > 0) UiColors.ERROR_RED else UiColors.NAVY_SOFT)
 
-        bottomLevelLabel?.text = "LEVEL ${board.level}"
-        bottomRemainingLabel?.text = "$remaining LEFT"
+        bottomLevelLabel?.text = AppStrings.get("level_n", board.level)
+        bottomRemainingLabel?.text = AppStrings.get("left_n", remaining)
         bottomProgressLabel?.text = "$pct%"
         progressBar?.setProgressSmooth(pct)
 
@@ -2018,7 +2024,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(20), dp(36), dp(20), dp(24))
         }
 
-        container.addView(makeHeaderBar("Achievements (${stats.unlockedAchievements.size}/${AchievementId.entries.size})") {
+        container.addView(makeHeaderBar("${AppStrings.get("achievements_title")} (${stats.unlockedAchievements.size}/${AchievementId.entries.size})") {
             showHomeScreen()
         })
 
@@ -2076,7 +2082,7 @@ class MainActivity : ComponentActivity() {
                 addView(textCol)
 
                 addView(TextView(this@MainActivity).apply {
-                    text = if (unlocked) "Unlocked" else "Locked"
+                    text = if (unlocked) AppStrings.get("unlocked") else AppStrings.get("locked")
                     setTextColor(if (unlocked) UiColors.SUCCESS_GREEN else UiColors.MUTED)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = Typeface.DEFAULT_BOLD
@@ -2107,13 +2113,51 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(20), dp(16), dp(20), dp(20))
         }
 
-        container.addView(makeHeaderBar("Settings") {
+        container.addView(makeHeaderBar(AppStrings.get("settings")) {
             if (returnToGame && currentBoard != null) {
                 renderGameScreen()
             } else {
                 showHomeScreen()
             }
         })
+
+        // Language Picker Card (All Indian Languages + English)
+        val langSection = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = makeRoundedBg(UiColors.BG_SOFT, 14, UiColors.BORDER_LIGHT, context = this@MainActivity)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = fullWidthParams(12)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                soundManager.playButtonClick()
+                showLanguagePickerModal(returnToGame)
+            }
+        }
+        val langTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        langTextCol.addView(TextView(this).apply {
+            text = AppStrings.get("language")
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        langTextCol.addView(TextView(this).apply {
+            val cur = AppStrings.currentLanguage
+            text = if (cur == AppLanguage.ENGLISH) cur.nativeName else "${cur.nativeName} (${cur.englishName})"
+            setTextColor(UiColors.LIGHT_BLUE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, 0)
+        })
+        langSection.addView(langTextCol)
+        langSection.addView(VectorIconView(this, IconType.CHEVRON_RIGHT, UiColors.MUTED, strokeDp = 2f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+        })
+        container.addView(langSection)
 
         // App Theme Segmented Control (Light | Dark)
         val appThemeSection = LinearLayout(this).apply {
@@ -2177,14 +2221,14 @@ class MainActivity : ComponentActivity() {
         appThemeSection.addView(appSegRow)
         container.addView(appThemeSection)
 
-        container.addView(makeToggleRow("Sound Effects", stats.soundEnabled) { checked ->
+        container.addView(makeToggleRow(AppStrings.get("sound_effects"), stats.soundEnabled) { checked ->
             stats = stats.copy(soundEnabled = checked)
             soundManager.soundEnabled = checked
             storage.saveStats(stats)
             if (checked) soundManager.playButtonClick()
         }.apply { layoutParams = fullWidthParams(12) })
 
-        container.addView(makeToggleRow("Vibration & Haptics", stats.vibrationEnabled) { checked ->
+        container.addView(makeToggleRow(AppStrings.get("vibration_haptics"), stats.vibrationEnabled) { checked ->
             stats = stats.copy(vibrationEnabled = checked)
             soundManager.vibrationEnabled = checked
             storage.saveStats(stats)
@@ -2198,7 +2242,7 @@ class MainActivity : ComponentActivity() {
             layoutParams = fullWidthParams(24)
         }
         themeSection.addView(TextView(this).apply {
-            text = "Board Theme"
+            text = AppStrings.get("board_theme")
             setTextColor(UiColors.NAVY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
@@ -2246,7 +2290,18 @@ class MainActivity : ComponentActivity() {
 
         container.addView(makeSecondaryButton(
             this,
-            "Reset All Progress",
+            "${AppStrings.get("privacy_policy")}  •  SR",
+            fillColor = UiColors.BG_SOFT,
+            textColor = UiColors.NAVY,
+            strokeColor = UiColors.BORDER_LIGHT
+        ) {
+            soundManager.playButtonClick()
+            showPrivacyPolicyModal()
+        }.apply { layoutParams = fullWidthParams(12) })
+
+        container.addView(makeSecondaryButton(
+            this,
+            AppStrings.get("reset_progress"),
             fillColor = UiColors.ERROR_BG,
             textColor = UiColors.ERROR_RED,
             strokeColor = UiColors.ERROR_RED
@@ -2258,6 +2313,128 @@ class MainActivity : ComponentActivity() {
         scroll.addView(container)
         screenHost.addView(scroll)
         animateScreenEntrance()
+    }
+
+    private fun showLanguagePickerModal(returnToGame: Boolean) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(16))
+        }
+        card.addView(TextView(this).apply {
+            text = AppStrings.get("language")
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(12))
+        })
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(360)
+            )
+        }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        for (lang in AppLanguage.entries) {
+            val selected = lang == AppStrings.currentLanguage
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = makeRoundedBg(
+                    fillColor = if (selected) UiColors.LIGHT_BLUE_SOFT else UiColors.BG_SOFT,
+                    radiusDp = 12,
+                    strokeColor = if (selected) UiColors.LIGHT_BLUE else UiColors.BORDER_LIGHT,
+                    strokeWidthPx = 2,
+                    context = this@MainActivity
+                )
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+                layoutParams = fullWidthParams(8)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    soundManager.playButtonClick()
+                    AppStrings.currentLanguage = lang
+                    storage.saveLanguageCode(lang.code)
+                    dismissModal()
+                    showSettingsScreen(returnToGame)
+                }
+            }
+            item.addView(TextView(this).apply {
+                text = if (lang == AppLanguage.ENGLISH) lang.nativeName else "${lang.nativeName}  •  ${lang.englishName}"
+                setTextColor(if (selected) UiColors.LIGHT_BLUE else UiColors.NAVY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            if (selected) {
+                item.addView(VectorIconView(this, IconType.CHECK, UiColors.LIGHT_BLUE, strokeDp = 2.2f).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                })
+            }
+            list.addView(item)
+        }
+        scroll.addView(list)
+        card.addView(scroll)
+
+        card.addView(makeSecondaryButton(this, AppStrings.get("cancel")) {
+            soundManager.playButtonClick()
+            dismissModal()
+        }.apply {
+            layoutParams = fullWidthParams(0).apply { topMargin = dp(10) }
+        })
+
+        showModalCard(card, dismissOnOutsideTap = true)
+    }
+
+    private fun showPrivacyPolicyModal() {
+        val policyUrl = "https://ramareddy1822.github.io/ARROW-ESCAPE/privacy-policy.html"
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(20))
+        }
+        card.addView(TextView(this).apply {
+            text = "${AppStrings.get("privacy_policy")} • SR"
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        card.addView(TextView(this).apply {
+            text = "Arrow Escape (${BuildConfig.VERSION_NAME}) is developed by SR.\n\n" +
+                "• 100% Offline: No personal data is collected, transmitted, or shared.\n" +
+                "• No Ads or Trackers: Zero analytics SDKs or third-party tracking.\n" +
+                "• Local Storage Only: Your levels, scores, badges, and settings stay strictly on your device."
+            setTextColor(UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setPadding(0, dp(10), 0, dp(16))
+        })
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = fullWidthParams(0)
+        }
+        btnRow.addView(makeSecondaryButton(this, "Close") {
+            soundManager.playButtonClick()
+            dismissModal()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        })
+        btnRow.addView(makePrimaryButton(this, "Open Web Page", UiColors.LIGHT_BLUE) {
+            soundManager.playButtonClick()
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(policyUrl)))
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, policyUrl, Toast.LENGTH_LONG).show()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
+        })
+        card.addView(btnRow)
+
+        showModalCard(card, dismissOnOutsideTap = true)
     }
 
     private fun showResetProgressModal() {

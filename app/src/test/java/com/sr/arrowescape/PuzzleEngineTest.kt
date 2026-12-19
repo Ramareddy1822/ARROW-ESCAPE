@@ -4,6 +4,8 @@ import com.sr.arrowescape.engine.DifficultyEvaluator
 import com.sr.arrowescape.engine.PuzzleGenerator
 import com.sr.arrowescape.engine.PuzzleSolver
 import com.sr.arrowescape.engine.PuzzleValidator
+import com.sr.arrowescape.i18n.AppLanguage
+import com.sr.arrowescape.i18n.AppStrings
 import com.sr.arrowescape.model.DifficultyTier
 import com.sr.arrowescape.model.MoveRecord
 import org.junit.Assert.assertEquals
@@ -164,5 +166,27 @@ class PuzzleEngineTest {
         assertEquals(boardA.gridRows, boardB.gridRows)
         assertEquals(boardA.gridCols, boardB.gridCols)
         assertEquals(boardA.arrows, boardB.arrows)
+    }
+
+    @Test
+    fun allIndianLanguagesProvideCoreTranslations() {
+        val previous = AppStrings.currentLanguage
+        try {
+            val keys = listOf(
+                "app_title", "infinite_adventure", "endless_challenge", "daily_puzzle",
+                "settings", "language", "score", "mistakes", "next_level", "press_back_exit"
+            )
+            assertEquals(15, AppLanguage.entries.size)
+            for (lang in AppLanguage.entries) {
+                AppStrings.currentLanguage = lang
+                for (key in keys) {
+                    val value = AppStrings.get(key)
+                    assertTrue("Missing translation for $lang/$key", value.isNotBlank() && value != key)
+                }
+                assertTrue(AppStrings.get("level_n", 42).contains("42"))
+            }
+        } finally {
+            AppStrings.currentLanguage = previous
+        }
     }
 }
