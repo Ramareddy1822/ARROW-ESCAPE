@@ -64,26 +64,30 @@ object PuzzleGenerator {
 
         val rowDotCounts: List<Int>? = when {
             rowDotCountsOverride != null && rowDotCountsOverride.isNotEmpty() ->
-                rowDotCountsOverride.map { it.coerceIn(1, 90) }
+                rowDotCountsOverride.map { it.coerceIn(1, 200) }
             gridRowsOverride != null && gridColsOverride != null -> null
             else -> autoRowDots
         }
 
-        val rows = (rowDotCounts?.size ?: gridRowsOverride ?: autoRows).coerceIn(3, 90)
-        val cols = (rowDotCounts?.maxOrNull() ?: gridColsOverride ?: autoCols).coerceIn(3, 90)
+        val rows = (rowDotCounts?.size ?: gridRowsOverride ?: autoRows).coerceIn(3, 200)
+        val cols = (rowDotCounts?.maxOrNull() ?: gridColsOverride ?: autoCols).coerceIn(3, 200)
         val baseSeed = seedOverride ?: computeSeedForLevel(level, (rows.toLong() shl 16) xor cols.toLong())
 
         val activeArea = rowDotCounts?.sum() ?: (rows * cols)
         val targetCoveredCells = when {
             activeArea <= 36 -> (activeArea * 0.92).toInt().coerceAtLeast(activeArea - 2)
             activeArea <= 400 -> (activeArea * 0.90).toInt()
-            else -> (activeArea * 0.85).toInt()
+            else -> (activeArea * 0.92).toInt()
         }
         val maxPathLen = computeScaledPathLength(rows, cols, tier)
 
         var bestFallback: PuzzleBoard? = null
         var bestFallbackScore = Int.MIN_VALUE
-        val maxAttempts = if (rows * cols >= 900) 4 else MAX_GENERATION_ATTEMPTS
+        val maxAttempts = when {
+            rows * cols >= 900 -> 4
+            level >= 31 -> 28
+            else -> MAX_GENERATION_ATTEMPTS
+        }
 
         val isMilestone = isMilestoneLevel(level)
         val variationName = when {
@@ -134,23 +138,23 @@ object PuzzleGenerator {
             val initialFree = validation.metrics.initialAvailableMoves
 
             // Higher depth + fewer initial free moves = genuinely challenging puzzle
-            val qualityScore = depth * 100 - initialFree * 35 + coveredCount
+            val qualityScore = depth * 160 - initialFree * 85 + coveredCount
             if (bestFallback == null || qualityScore > bestFallbackScore) {
                 bestFallback = verified
                 bestFallbackScore = qualityScore
             }
 
             val enoughCoverage = coveredCount >= (targetCoveredCells * 0.85).toInt()
-            val minDepth = if (attempt > 10) maxOf(1, tier.minDependencyDepth - 2) else tier.minDependencyDepth
+            val minDepth = if (attempt > 12) maxOf(1, tier.minDependencyDepth - 2) else tier.minDependencyDepth
             val enoughDepth = depth >= minOf(minDepth, verified.arrows.size)
             val maxAllowedInitialFree = when {
-                isMilestone -> maxOf(2, verified.arrows.size / 6)
-                tier == DifficultyTier.BEGINNER || tier == DifficultyTier.EASY -> Int.MAX_VALUE
-                tier == DifficultyTier.NORMAL -> maxOf(4, verified.arrows.size / 3)
-                tier == DifficultyTier.ADVANCED -> maxOf(3, verified.arrows.size / 4)
-                else -> maxOf(2, verified.arrows.size / 5)
+                isMilestone -> 1
+                level >= 81 -> if (rows * cols >= 400) 2 else 1
+                level >= 31 -> if (verified.arrows.size >= 14) 2 else 1
+                tier == DifficultyTier.EASY -> maxOf(2, minOf(3, verified.arrows.size / 5))
+                else -> maxOf(2, verified.arrows.size / 2)
             }
-            val tightOpening = initialFree <= maxAllowedInitialFree || attempt > 12
+            val tightOpening = initialFree <= maxAllowedInitialFree || attempt > 20
 
             if (validation.isValid && enoughCoverage && enoughDepth && tightOpening) {
                 return verified
@@ -164,27 +168,35 @@ object PuzzleGenerator {
         return buildGuaranteedSimplePuzzle(level, baseSeed, tier, rows, cols)
     }
 
+    val ALL_SYMBOL_NAMES = listOf(
+        "Heart", "Diamond", "Hourglass", "Cross", "Hexagon",
+        "Star", "Crown", "Tree", "Rocket", "Shield", "Butterfly", "Arrowhead"
+    )
+
+    fun symbolShapeProfile(shapeName: String): List<Int> = when (shapeName) {
+        "Heart" -> listOf(6, 9, 10, 10, 9, 7, 5, 3, 1)
+        "Diamond" -> listOf(1, 3, 5, 7, 9, 7, 5, 3, 1)
+        "Hourglass" -> listOf(9, 7, 5, 3, 1, 3, 5, 7, 9)
+        "Cross" -> listOf(3, 3, 3, 9, 9, 9, 3, 3, 3)
+        "Hexagon" -> listOf(5, 7, 9, 9, 9, 9, 7, 5)
+        "Star" -> listOf(1, 3, 9, 7, 5, 7, 9, 3, 1)
+        "Crown" -> listOf(7, 9, 9, 7, 9, 9, 9)
+        "Tree" -> listOf(1, 3, 5, 7, 5, 7, 9, 3, 3)
+        "Rocket" -> listOf(1, 3, 5, 5, 7, 7, 9, 7, 3)
+        "Shield" -> listOf(9, 9, 9, 9, 7, 5, 3, 1)
+        "Butterfly" -> listOf(8, 10, 6, 4, 6, 10, 8)
+        "Arrowhead" -> listOf(1, 3, 5, 7, 9, 5, 5, 5)
+        else -> listOf(9, 8, 6, 7, 1, 4, 5, 5, 3, 2, 5, 7, 4, 8, 8, 4)
+    }
+
     private fun computeAutoShapeForLevel(level: Int, tier: DifficultyTier): Triple<Int, Int, List<Int>?> {
         val (rows, cols) = computeAutoDimensionsForLevel(level, tier)
-        // From level 6 onward, ~1 in 3 levels features an organic shaped dot profile!
-        if (level >= 6 && level % 3 == 0 && rows in 5..20 && cols in 5..20) {
-            val shapeRng = Random(computeSeedForLevel(level, 0x54A9_E111L))
-            val counts = List(rows) { r ->
-                val minDots = maxOf(1, cols / 4)
-                when (level % 6) {
-                    0 -> {
-                        // Organic wave / irregular dot counts per row
-                        shapeRng.nextInt(minDots, cols + 1)
-                    }
-                    else -> {
-                        // Diamond / hourglass silhouette
-                        val distFromMid = kotlin.math.abs(r - (rows - 1) / 2.0) / ((rows - 1) / 2.0).coerceAtLeast(1.0)
-                        val span = cols - minDots
-                        (cols - (distFromMid * span).toInt()).coerceIn(1, cols)
-                    }
-                }
-            }
-            return Triple(rows, counts.maxOrNull() ?: cols, counts)
+        // Sprinkle recognizable symbol boards in between normal levels (every 4th level from Level 5+)
+        if (level >= 5 && level % 4 == 0 && rows in 5..20 && cols in 5..20) {
+            val picked = ALL_SYMBOL_NAMES[(level / 4) % ALL_SYMBOL_NAMES.size]
+            val baseProfile = symbolShapeProfile(picked)
+            val maxW = (baseProfile.maxOrNull() ?: cols).coerceAtLeast(cols)
+            return Triple(baseProfile.size, maxW, baseProfile)
         }
         return Triple(rows, cols, null)
     }
@@ -202,36 +214,44 @@ object PuzzleGenerator {
         val dimRng = Random(computeSeedForLevel(level, 0xD1A3_512EL))
         return when (tier) {
             DifficultyTier.BEGINNER -> {
-                val options = listOf(4 to 4, 4 to 5, 5 to 4, 5 to 5)
+                val options = listOf(5 to 5, 5 to 6, 6 to 5, 6 to 6)
                 options[dimRng.nextInt(options.size)]
             }
             DifficultyTier.EASY -> {
-                val options = listOf(5 to 5, 5 to 6, 6 to 5, 6 to 6, 7 to 4)
+                val options = listOf(9 to 9, 10 to 8, 8 to 10, 10 to 9, 9 to 10, 10 to 10)
                 options[dimRng.nextInt(options.size)]
             }
             DifficultyTier.NORMAL -> {
-                val options = listOf(6 to 6, 6 to 7, 7 to 6, 8 to 5, 9 to 4, 4 to 9)
+                val options = listOf(10 to 10, 11 to 10, 10 to 11, 11 to 11, 12 to 10, 12 to 11)
+                options[dimRng.nextInt(options.size)]
+            }
+            DifficultyTier.CHALLENGING -> {
+                val options = listOf(12 to 12, 13 to 11, 11 to 13, 13 to 12, 14 to 12)
                 options[dimRng.nextInt(options.size)]
             }
             DifficultyTier.ADVANCED -> {
-                val options = listOf(7 to 7, 8 to 9, 9 to 8, 9 to 5, 10 to 6)
+                val options = listOf(13 to 13, 14 to 13, 13 to 14, 14 to 14, 15 to 14)
                 options[dimRng.nextInt(options.size)]
             }
             DifficultyTier.EXPERT -> {
-                val options = listOf(8 to 8, 9 to 8, 8 to 9, 10 to 7, 11 to 8)
+                val options = listOf(15 to 15, 16 to 15, 15 to 16, 17 to 16, 18 to 16)
                 options[dimRng.nextInt(options.size)]
             }
             DifficultyTier.MASTER -> {
-                val options = listOf(9 to 9, 10 to 8, 8 to 10, 12 to 8, 10 to 10)
+                val options = listOf(18 to 18, 19 to 18, 18 to 19, 20 to 18, 20 to 20)
+                options[dimRng.nextInt(options.size)]
+            }
+            DifficultyTier.GRANDMASTER -> {
+                val options = listOf(20 to 20, 22 to 20, 20 to 22, 23 to 22, 24 to 22)
                 options[dimRng.nextInt(options.size)]
             }
             DifficultyTier.GENIUS -> {
-                val options = listOf(12 to 12, 14 to 10, 10 to 14, 15 to 11, 16 to 12)
+                val options = listOf(24 to 24, 26 to 24, 24 to 26, 28 to 25, 28 to 26)
                 options[dimRng.nextInt(options.size)]
             }
             DifficultyTier.INFINITE_MASTER -> {
-                val r = dimRng.nextInt(14, 31)
-                val c = dimRng.nextInt(14, 31)
+                val r = dimRng.nextInt(25, 46)
+                val c = dimRng.nextInt(25, 46)
                 r to c
             }
         }
@@ -239,13 +259,15 @@ object PuzzleGenerator {
 
     private fun computeScaledPathLength(rows: Int, cols: Int, tier: DifficultyTier): Int {
         val maxDim = maxOf(rows, cols)
-        return when {
-            maxDim <= 5 -> 3
-            maxDim <= 9 -> 4
-            maxDim <= 16 -> 5
-            maxDim <= 25 -> 8
-            else -> 12
+        val areaCap = ((rows * cols) / 4).coerceAtLeast(4)
+        val scaled = when {
+            maxDim <= 5 -> 4
+            maxDim <= 9 -> 6
+            maxDim <= 16 -> 8
+            maxDim <= 25 -> 11
+            else -> 11 + ((maxDim - 25) * 3) / 10
         }
+        return scaled.coerceIn(4, minOf(64, areaCap))
     }
 
     private fun tryBuildDenseReversePuzzle(
@@ -266,16 +288,19 @@ object PuzzleGenerator {
         // Order active cells from center outward (with slight jitter) so we fill like an onion
         // and never seal off empty interior pockets.
         val cellsWithDist = ArrayList<Pair<GridCell, Double>>(rows * cols)
+        val jitterScale = maxOf(2.0, minOf(6.0, maxOf(rows, cols) * 0.08))
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 if (!isCellActive(r, c, rows, cols, rowDotCounts)) continue
-                val dr = r - centerR
-                val dc = c - centerC
-                cellsWithDist.add(GridCell(r, c) to (dr * dr + dc * dc + rng.nextDouble() * 2.5))
+                val dr = kotlin.math.abs(r - centerR)
+                val dc = kotlin.math.abs(c - centerC)
+                // Chebyshev + Euclidean blend fills corners cleanly on large square boards (200x200)
+                val ringDist = maxOf(dr, dc) * 1.4 + (dr + dc) * 0.25 + rng.nextDouble() * jitterScale
+                cellsWithDist.add(GridCell(r, c) to ringDist)
             }
         }
         // Always fill strictly center-outward (onion order) so outer layers never seal off
-        // the interior and leave hollow center pockets on large boards (e.g. 45x45, 90x90).
+        // the interior and leave hollow center pockets on large boards (e.g. 45x45, 90x90, 200x200).
         val cellsOrdered: List<GridCell> = cellsWithDist.sortedBy { it.second }.map { it.first }
 
         val placedReverseOrder = ArrayList<ArrowPiece>()
@@ -284,7 +309,7 @@ object PuzzleGenerator {
         var arrowId = 1
         var cursor = 0
         var singleCellCount = 0
-        val maxSingleCells = (targetCoveredCells / 25).coerceAtLeast(1)
+        val maxSingleCells = (targetCoveredCells / 120).coerceAtLeast(1)
 
         while (cursor < cellsOrdered.size && coveredCells < targetCoveredCells) {
             // Advance cursor past occupied cells
@@ -295,10 +320,11 @@ object PuzzleGenerator {
             }
             if (cursor >= cellsOrdered.size) break
 
-            // Collect up to 24 unoccupied cells from cursor
-            val sampleHeads = ArrayList<GridCell>(24)
+            // Collect up to 36 unoccupied cells from cursor for deeper blocking choices
+            val sampleLimit = if (level >= 15 && rows * cols < 900) 36 else 24
+            val sampleHeads = ArrayList<GridCell>(sampleLimit)
             var scan = cursor
-            while (scan < cellsOrdered.size && sampleHeads.size < 24) {
+            while (scan < cellsOrdered.size && sampleHeads.size < sampleLimit) {
                 val c = cellsOrdered[scan]
                 if (occupancy[c.row][c.col] == -1) {
                     sampleHeads.add(c)
@@ -420,12 +446,19 @@ object PuzzleGenerator {
 
                 // Strongly reward blocking existing arrows & long cross-board rays
                 // so higher tiers have deep dependency chains and few initial free moves.
-                val blockScore = if (existingRays.isEmpty()) 0 else if (blockedExistingCount > 0) blockedExistingCount * 110 else -60
-                val lengthBonus = if (bodyCells.size >= 3) 40 else 0
+                val blockScore = if (existingRays.isEmpty()) 0 else if (blockedExistingCount > 0) blockedExistingCount * 185 else -140
+                val lengthBonus = if (bodyCells.size >= 4) 75 else if (bodyCells.size >= 3) 40 else 0
+                val outwardPenalty = when {
+                    rayDist == 0 -> -900
+                    rayDist == 1 -> -450
+                    rayDist == 2 && maxOf(rows, cols) >= 20 -> -200
+                    else -> 0
+                }
                 val score = blockScore +
-                    rayDist * 16 +
+                    rayDist * 24 +
+                    outwardPenalty +
                     lengthBonus +
-                    bodyCells.size * 12 +
+                    bodyCells.size * 18 +
                     rng.nextInt(0, 6)
 
                 if (score > bestScore) {

@@ -21,7 +21,8 @@ data class SavedSessionState(
     val removedHistoryIds: List<Int>,
     val mistakes: Int,
     val hintsUsed: Int,
-    val elapsedMillis: Long
+    val elapsedMillis: Long,
+    val rowDotCounts: List<Int>? = null
 )
 
 class GameStorage(private val context: Context) {
@@ -277,6 +278,9 @@ class GameStorage(private val context: Context) {
             put("mistakes", session.mistakes)
             put("hintsUsed", session.hintsUsed)
             put("elapsedMillis", session.elapsedMillis)
+            if (!session.rowDotCounts.isNullOrEmpty()) {
+                put("rowDotCounts", JSONArray(session.rowDotCounts))
+            }
         }
         prefs.edit().putString(KEY_ACTIVE_SESSION, obj.toString()).apply()
     }
@@ -294,6 +298,12 @@ class GameStorage(private val context: Context) {
             val histArr = obj.getJSONArray("history")
             val remaining = List(remArr.length()) { remArr.getInt(it) }
             val history = List(histArr.length()) { histArr.getInt(it) }
+            val rowDotsArr = obj.optJSONArray("rowDotCounts")
+            val rowDotCounts = if (rowDotsArr != null && rowDotsArr.length() > 0) {
+                List(rowDotsArr.length()) { rowDotsArr.getInt(it) }
+            } else {
+                null
+            }
             SavedSessionState(
                 mode = mode,
                 level = level,
@@ -304,7 +314,8 @@ class GameStorage(private val context: Context) {
                 removedHistoryIds = history,
                 mistakes = obj.optInt("mistakes", 0),
                 hintsUsed = obj.optInt("hintsUsed", 0),
-                elapsedMillis = obj.optLong("elapsedMillis", 0L)
+                elapsedMillis = obj.optLong("elapsedMillis", 0L),
+                rowDotCounts = rowDotCounts
             )
         } catch (_: Exception) {
             null

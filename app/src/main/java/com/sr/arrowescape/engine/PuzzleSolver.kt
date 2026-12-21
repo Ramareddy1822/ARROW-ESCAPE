@@ -118,15 +118,30 @@ object PuzzleSolver {
     }
 
     fun findBestHint(activeArrows: List<ArrowPiece>, gridRows: Int, gridCols: Int): ArrowPiece? {
-        val clear = findEscapableArrows(activeArrows, gridRows, gridCols)
+        val occupancy = buildOccupancyGrid(activeArrows, gridRows, gridCols)
+        val clear = activeArrows.filter { findBlockingArrowId(it, occupancy, gridRows, gridCols) == null }
         if (clear.isEmpty()) return null
         if (clear.size == 1) return clear.first()
 
         var best = clear.first()
         var bestUnblockedCount = -1
         for (candidate in clear.take(16)) {
-            val after = activeArrows.filter { it.id != candidate.id }
-            val nextClearCount = findEscapableArrows(after, gridRows, gridCols).size
+            for (cell in candidate.cells) {
+                if (cell.row in 0 until gridRows && cell.col in 0 until gridCols) {
+                    occupancy[cell.row][cell.col] = -1
+                }
+            }
+            var nextClearCount = 0
+            for (other in activeArrows) {
+                if (other.id != candidate.id && findBlockingArrowId(other, occupancy, gridRows, gridCols) == null) {
+                    nextClearCount++
+                }
+            }
+            for (cell in candidate.cells) {
+                if (cell.row in 0 until gridRows && cell.col in 0 until gridCols) {
+                    occupancy[cell.row][cell.col] = candidate.id
+                }
+            }
             if (nextClearCount > bestUnblockedCount) {
                 bestUnblockedCount = nextClearCount
                 best = candidate

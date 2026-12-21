@@ -41,7 +41,8 @@ data class ArrowPiece(
 enum class GameMode {
     INFINITE_ADVENTURE,
     ENDLESS_CHALLENGE,
-    DAILY_PUZZLE
+    DAILY_PUZZLE,
+    CUSTOM_BOARD
 }
 
 enum class BoardTheme(val title: String) {
@@ -64,23 +65,27 @@ enum class DifficultyTier(
     val maxPathLength: Int,
     val minDependencyDepth: Int
 ) {
-    BEGINNER("Beginner", 4, 4, 4, 7, 2, 2),
-    EASY("Easy", 5, 6, 7, 11, 3, 3),
-    NORMAL("Normal", 7, 8, 14, 20, 3, 6),
-    ADVANCED("Advanced", 9, 9, 20, 28, 4, 8),
-    EXPERT("Expert", 11, 10, 28, 38, 4, 10),
-    MASTER("Master", 12, 12, 36, 48, 4, 12),
-    GENIUS("Genius", 14, 14, 46, 62, 5, 14),
-    INFINITE_MASTER("Infinite Master", 20, 20, 60, 90, 5, 16);
+    BEGINNER("Beginner", 5, 5, 4, 8, 3, 2),
+    EASY("Easy", 9, 9, 14, 22, 6, 5),
+    NORMAL("Normal", 11, 11, 22, 34, 7, 9),
+    CHALLENGING("Challenging", 13, 12, 30, 44, 8, 12),
+    ADVANCED("Advanced", 14, 14, 38, 54, 8, 14),
+    EXPERT("Expert", 16, 16, 46, 66, 9, 16),
+    MASTER("Master", 19, 18, 56, 80, 10, 18),
+    GRANDMASTER("Grandmaster", 22, 20, 68, 96, 11, 20),
+    GENIUS("Genius", 25, 24, 80, 115, 12, 22),
+    INFINITE_MASTER("Infinite Master", 30, 30, 95, 150, 14, 24);
 
     companion object {
         fun forLevel(level: Int): DifficultyTier = when {
             level <= 10 -> BEGINNER
             level <= 30 -> EASY
-            level <= 60 -> NORMAL
-            level <= 100 -> ADVANCED
+            level <= 50 -> NORMAL
+            level <= 80 -> CHALLENGING
+            level <= 120 -> ADVANCED
             level <= 200 -> EXPERT
-            level <= 500 -> MASTER
+            level <= 350 -> MASTER
+            level <= 600 -> GRANDMASTER
             level <= 1000 -> GENIUS
             else -> INFINITE_MASTER
         }
@@ -109,21 +114,28 @@ enum class AchievementId(
     PUZZLES_500("Master Tactician", "Complete 500 puzzles"),
     PUZZLES_1000("Grandmaster", "Complete 1,000 puzzles"),
     PUZZLES_10000("Infinite Legend", "Complete 10,000 puzzles"),
-    PERFECT_PUZZLE("Flawless", "Complete a puzzle with zero mistakes"),
+    PERFECT_PUZZLE("Flawless", "Clear Level 15+ with zero mistakes"),
     PERFECT_10("Flawless Ten", "Complete 10 puzzles with zero mistakes"),
-    NO_HINT_CLEAR("Pure Logic", "Complete a puzzle without using hints"),
-    FAST_COMPLETION("Speed Runner", "Clear a puzzle well under par time"),
-    LONG_STREAK("Unbroken Chain", "Reach a winning streak of 5 or more"),
+    PERFECT_25("Surgical Precision", "Complete 25 puzzles with zero mistakes"),
+    NO_HINT_CLEAR("Pure Logic", "Clear Level 10+ without using hints"),
+    FAST_COMPLETION("Speed Runner", "Clear Level 10+ well under par time"),
+    LONG_STREAK("Unbroken Chain", "Reach a winning streak of 10 or more"),
     STREAK_15("Unstoppable", "Reach a winning streak of 15 or more"),
+    STREAK_25("Iron Will", "Reach a winning streak of 25 or more"),
+    STREAK_50("Untouchable", "Reach a winning streak of 50 or more"),
     ARROWS_1000("Arrow Sweeper", "Remove 1,000 total arrows"),
+    ARROWS_10000("Maze Titan", "Remove 10,000 total arrows"),
     DAILY_FIRST("Daily Challenger", "Complete your first Daily Puzzle"),
+    DAILY_7("Weekly Devotee", "Complete 7 Daily Puzzles"),
     TIER_EASY("Easy Explorer", "Advance to Easy difficulty (Level 11+)"),
     TIER_NORMAL("Normal Navigator", "Advance to Normal difficulty (Level 31+)"),
-    TIER_ADVANCED("Advanced Strategist", "Advance to Advanced difficulty (Level 61+)"),
-    TIER_EXPERT("Expert Tactician", "Advance to Expert difficulty (Level 101+)"),
+    TIER_CHALLENGING("Challenger", "Advance to Challenging difficulty (Level 51+)"),
+    TIER_ADVANCED("Advanced Strategist", "Advance to Advanced difficulty (Level 81+)"),
+    TIER_EXPERT("Expert Tactician", "Advance to Expert difficulty (Level 121+)"),
     TIER_MASTER("Master Architect", "Advance to Master difficulty (Level 201+)"),
-    TIER_GENIUS("Genius Mind", "Advance to Genius difficulty (Level 501+)"),
-    TIER_INFINITE("Infinite Ascendant", "Advance to Infinite Master (Level 1001+)")
+    TIER_GRANDMASTER("Grandmaster Mind", "Advance to Grandmaster difficulty (Level 351+)"),
+    TIER_GENIUS("Genius Mind", "Advance to Genius difficulty (Level 601+)"),
+    TIER_INFINITE("Infinite Ascendant", "Advance to Infinite Master (Level 1,001+)")
 }
 
 data class TierPerformanceStats(
@@ -192,7 +204,10 @@ data class LevelCompletionSummary(
     val noHintBonus: Int,
     val streakBonus: Int,
     val currentStreak: Int,
-    val newlyUnlockedAchievements: List<AchievementId> = emptyList()
+    val newlyUnlockedAchievements: List<AchievementId> = emptyList(),
+    val isNewBestStreak: Boolean = false,
+    val isNewFastestTime: Boolean = false,
+    val isNewBestScore: Boolean = false
 )
 
 data class PlayerStats(

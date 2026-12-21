@@ -18,7 +18,9 @@ import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -29,6 +31,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.text.NumberFormat
+import java.util.concurrent.Executors
 import com.sr.arrowescape.audio.SoundManager
 import com.sr.arrowescape.engine.PuzzleGenerator
 import com.sr.arrowescape.engine.PuzzleSolver
@@ -47,13 +50,16 @@ import com.sr.arrowescape.model.TierPerformanceStats
 import com.sr.arrowescape.storage.GameStorage
 import com.sr.arrowescape.storage.SavedSessionState
 import com.sr.arrowescape.ui.IconType
+import com.sr.arrowescape.ui.LevelMapView
 import com.sr.arrowescape.ui.PuzzleBoardView
 import com.sr.arrowescape.ui.SleekProgressView
 import com.sr.arrowescape.ui.TierPerformanceChartView
 import com.sr.arrowescape.ui.TierPromotionEmblemView
+import com.sr.arrowescape.ui.TierRoadmapView
 import com.sr.arrowescape.ui.ToggleSwitchView
 import com.sr.arrowescape.ui.UiColors
 import com.sr.arrowescape.ui.VectorIconView
+import com.sr.arrowescape.ui.attachSpringTouch
 import com.sr.arrowescape.ui.dp
 import com.sr.arrowescape.ui.formatDuration
 import com.sr.arrowescape.ui.makeCircleIconButton
@@ -82,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var screenHost: FrameLayout
     private lateinit var modalHost: FrameLayout
     private var currentScreen: Screen = Screen.HOME
+    private var subScreenReturnToSettings: Boolean = false
+    private var settingsReturnToGame: Boolean = false
 
     // Active game state
     private var activeMode: GameMode = GameMode.INFINITE_ADVENTURE
@@ -125,6 +133,8 @@ class MainActivity : ComponentActivity() {
     private var solutionLabelView: TextView? = null
     private var autoCheckButton: LinearLayout? = null
     private var homeLogoAnimator: ValueAnimator? = null
+    private val puzzleExecutor = Executors.newSingleThreadExecutor()
+    private var generationRequestId: Long = 0L
 
     private val timerHandler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
@@ -218,7 +228,20 @@ class MainActivity : ComponentActivity() {
                             pauseGame()
                         }
                     }
-                    Screen.LEVEL_SELECT, Screen.STATS, Screen.ACHIEVEMENTS, Screen.SETTINGS -> showHomeScreen()
+                    Screen.LEVEL_SELECT, Screen.STATS, Screen.ACHIEVEMENTS -> {
+                        if (subScreenReturnToSettings) {
+                            showSettingsScreen(settingsReturnToGame)
+                        } else {
+                            showHomeScreen()
+                        }
+                    }
+                    Screen.SETTINGS -> {
+                        if (settingsReturnToGame && currentBoard != null) {
+                            renderGameScreen()
+                        } else {
+                            showHomeScreen()
+                        }
+                    }
                 }
             }
         })
@@ -305,6 +328,13 @@ class MainActivity : ComponentActivity() {
         }, 1250L)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (currentScreen == Screen.GAME && !isPaused && !isLevelCompleted) {
+            sessionStartTimestamp = System.currentTimeMillis()
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         if (currentScreen == Screen.GAME && !isLevelCompleted) {
@@ -318,6 +348,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         timerHandler.removeCallbacks(timerRunnable)
         homeLogoAnimator?.cancel()
+        puzzleExecutor.shutdownNow()
         soundManager.release()
     }
 
@@ -363,11 +394,14 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(20), dp(16), dp(20), dp(20))
         }
 
-        // Hero Logo & Tagline
+        // Hero Logo & Top-Right Help Button
+        val topBar = FrameLayout(this).apply {
+            layoutParams = fullWidthParams(bottomMarginDp = 4)
+        }
         val logoBadge = FrameLayout(this).apply {
             background = makeRoundedBg(UiColors.NAVY, 18, context = this@MainActivity)
             elevation = dp(4).toFloat()
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58)).apply { bottomMargin = dp(12) }
+            layoutParams = FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER)
             addView(VectorIconView(this@MainActivity, IconType.LOGO_ARROW, UiColors.PRIMARY_BTN_TEXT, strokeDp = 2.6f).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
@@ -379,7 +413,22 @@ class MainActivity : ComponentActivity() {
                 spinView(this, 360f)
             }
         }
-        container.addView(logoBadge)
+        val helpBtn = makeCircleIconButton(this, IconType.HINT, UiColors.BG_SOFT, UiColors.NAVY) {
+            soundManager.playButtonClick()
+            showHowToPlayModal()
+        }.apply {
+            layoutParams = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.START or Gravity.CENTER_VERTICAL)
+        }
+        val settingsTopBtn = makeCircleIconButton(this, IconType.SETTINGS, UiColors.BG_SOFT, UiColors.NAVY) {
+            soundManager.playButtonClick()
+            showSettingsScreen()
+        }.apply {
+            layoutParams = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.END or Gravity.CENTER_VERTICAL)
+        }
+        topBar.addView(helpBtn)
+        topBar.addView(logoBadge)
+        topBar.addView(settingsTopBtn)
+        container.addView(topBar)
         homeLogoAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1400L
             repeatMode = ValueAnimator.REVERSE
@@ -438,12 +487,16 @@ class MainActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tierBadge = TextView(this).apply {
-            text = tier.title
+            text = "${tier.title} (${tierRangeText(tier)}) ▾"
             setTextColor(UiColors.LIGHT_BLUE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             background = makeRoundedBg(UiColors.LIGHT_BLUE_SOFT, 12, context = this@MainActivity)
             setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener {
+                soundManager.playButtonClick()
+                showTierRoadmapModal()
+            }
         }
         summaryTop.addView(levelLabel)
         summaryTop.addView(tierBadge)
@@ -472,151 +525,96 @@ class MainActivity : ComponentActivity() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             })
         }
-        statsGrid.addView(makeMiniStat("Level", "${stats.currentAdventureLevel}"))
-        statsGrid.addView(makeMiniStat("Score", NumberFormat.getIntegerInstance().format(stats.totalScore)))
+        statsGrid.addView(makeMiniStat("Level", "${stats.currentAdventureLevel}").apply {
+            setOnClickListener {
+                soundManager.playButtonClick()
+                showLevelSelectScreen()
+            }
+        })
+        statsGrid.addView(makeMiniStat("Score", NumberFormat.getIntegerInstance().format(stats.totalScore)).apply {
+            setOnClickListener {
+                soundManager.playButtonClick()
+                showStatsScreen()
+            }
+        })
         statsGrid.addView(makeMiniStat("Best Streak", "${stats.bestStreak}").apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+            setOnClickListener {
+                soundManager.playButtonClick()
+                showAchievementsScreen()
+            }
         })
         summaryCard.addView(statsGrid)
         container.addView(summaryCard)
 
         val savedSession = storage.loadActiveSession()
 
-        // Continue / Play Primary Button
-        if (savedSession != null) {
-            val continueBtn = makePrimaryButton(
-                this,
-                "Continue  (${if (savedSession.mode == GameMode.ENDLESS_CHALLENGE) "Endless" else "Level ${savedSession.level}"})",
-                fillColor = UiColors.LIGHT_BLUE
-            ) {
-                soundManager.playButtonClick()
-                resumeSavedSession(savedSession)
-            }.apply {
-                layoutParams = fullWidthParams(bottomMarginDp = 12)
-            }
-            container.addView(continueBtn)
+        // Single Focused Primary CTA (Continue or Play Level)
+        val primaryLabel = if (savedSession != null) {
+            "Continue  (${if (savedSession.mode == GameMode.ENDLESS_CHALLENGE) "Endless" else "Level ${savedSession.level}"})"
+        } else {
+            "${AppStrings.get("infinite_adventure")}  •  Level ${stats.currentAdventureLevel}"
         }
-
-        // Mode Cards
-        container.addView(
-            makeModeCard(
-                this,
-                title = AppStrings.get("infinite_adventure"),
-                subtitle = "Play Level ${stats.currentAdventureLevel} • Progressive difficulty",
-                accentColor = UiColors.NAVY
-            ) {
-                soundManager.playButtonClick()
+        val primaryPlayBtn = makePrimaryButton(
+            this,
+            primaryLabel,
+            fillColor = UiColors.NAVY
+        ) {
+            soundManager.playButtonClick()
+            if (savedSession != null) {
+                resumeSavedSession(savedSession)
+            } else {
                 startLevel(stats.currentAdventureLevel, GameMode.INFINITE_ADVENTURE)
-            }.apply { layoutParams = fullWidthParams(bottomMarginDp = 10) }
-        )
+            }
+        }.apply {
+            layoutParams = fullWidthParams(bottomMarginDp = 12)
+        }
+        container.addView(primaryPlayBtn)
 
+        // Vertical Stacked Mode Cards: Daily Puzzle & Endless Challenge
         val todayKey = PuzzleGenerator.getTodayDateKey()
         val dailyDone = todayKey in stats.completedDailyDates
-        container.addView(
-            makeModeCard(
-                this,
-                title = if (dailyDone) "${AppStrings.get("daily_puzzle")} • ${AppStrings.get("daily_done")}" else AppStrings.get("daily_puzzle"),
-                subtitle = "$todayKey • Same global puzzle for everyone today",
-                accentColor = if (dailyDone) UiColors.SUCCESS_GREEN else UiColors.AMBER
-            ) {
-                soundManager.playButtonClick()
-                startDailyPuzzle(todayKey)
-            }.apply { layoutParams = fullWidthParams(bottomMarginDp = 10) }
-        )
-
-        container.addView(
-            makeModeCard(
-                this,
-                title = AppStrings.get("endless_challenge"),
-                subtitle = "Continuous puzzles • Track speed, streak & accuracy",
-                accentColor = UiColors.LIGHT_BLUE
-            ) {
-                soundManager.playButtonClick()
-                endlessSessionCompleted = 0
-                endlessSessionStreak = 0
-                val startLvl = maxOf(1, stats.currentAdventureLevel)
-                startLevel(startLvl, GameMode.ENDLESS_CHALLENGE, forceNewSeed = true)
-            }.apply { layoutParams = fullWidthParams(bottomMarginDp = 14) }
-        )
-
-        // Secondary Row: Level Select, Statistics, Settings
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val dailyCard = makeModeCard(
+            this,
+            title = if (dailyDone) "${AppStrings.get("daily_puzzle")} • ${AppStrings.get("daily_done")}" else AppStrings.get("daily_puzzle"),
+            subtitle = "$todayKey • Same global puzzle for everyone today",
+            accentColor = if (dailyDone) UiColors.SUCCESS_GREEN else UiColors.AMBER
+        ) {
+            soundManager.playButtonClick()
+            startDailyPuzzle(todayKey)
+        }.apply {
             layoutParams = fullWidthParams(bottomMarginDp = 10)
         }
-        val levelSelectBtn = makeSecondaryButton(this, AppStrings.get("levels")) {
-            soundManager.playButtonClick()
-            showLevelSelectScreen()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
-        }
-        val statsBtn = makeSecondaryButton(this, AppStrings.get("stats")) {
-            soundManager.playButtonClick()
-            showStatsScreen()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
-        }
-        val achBtn = makeSecondaryButton(this, AppStrings.get("badges")) {
-            soundManager.playButtonClick()
-            showAchievementsScreen()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
-        }
-        val settingsBtn = makeSecondaryButton(this, AppStrings.get("settings")) {
-            soundManager.playButtonClick()
-            showSettingsScreen()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        row.addView(levelSelectBtn)
-        row.addView(statsBtn)
-        row.addView(achBtn)
-        row.addView(settingsBtn)
-        container.addView(row)
+        container.addView(dailyCard)
 
-        val gridLabel = when {
-            selectedRowDotCounts != null -> "Shape: ${selectedRowDotCounts!!.size}R"
-            selectedGridRows != null && selectedGridCols != null -> "Board: ${selectedGridRows}×${selectedGridCols}"
-            else -> "Board: Auto"
-        }
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = fullWidthParams(bottomMarginDp = 4)
-        }
-        val gridSizeBtn = makeSecondaryButton(
+        val endlessCard = makeModeCard(
             this,
-            gridLabel,
-            fillColor = UiColors.LIGHT_BLUE_SOFT,
-            textColor = UiColors.NAVY,
-            strokeColor = null
+            title = AppStrings.get("endless_challenge"),
+            subtitle = "Continuous puzzles • Track speed, streak & accuracy",
+            accentColor = UiColors.LIGHT_BLUE
         ) {
             soundManager.playButtonClick()
-            showGridSizePicker()
+            endlessSessionCompleted = 0
+            endlessSessionStreak = 0
+            val startLvl = maxOf(1, stats.currentAdventureLevel)
+            startLevel(startLvl, GameMode.ENDLESS_CHALLENGE, forceNewSeed = true)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
+            layoutParams = fullWidthParams(bottomMarginDp = 8)
         }
-        val howToPlayBtn = makeSecondaryButton(
-            this,
-            "How to Play",
-            fillColor = UiColors.BG_SOFT,
-            textColor = UiColors.NAVY_SOFT
-        ) {
-            soundManager.playButtonClick()
-            showHowToPlayModal()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        container.addView(endlessCard)
+
+        // Staggered entrance animation for Home elements
+        val animTargets = listOf(summaryCard, primaryPlayBtn, dailyCard, endlessCard)
+        animTargets.forEachIndexed { idx, v ->
+            v.alpha = 0f
+            v.translationY = dp(14).toFloat()
+            v.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay((idx * 55L))
+                .setDuration(240L)
+                .start()
         }
-        row2.addView(gridSizeBtn)
-        row2.addView(howToPlayBtn)
-        container.addView(row2)
 
         scroll.addView(container)
         screenHost.addView(scroll)
@@ -660,66 +658,174 @@ class MainActivity : ComponentActivity() {
             null
         }
 
-        val board = PuzzleGenerator.generatePuzzle(
-            level = level,
-            gridRowsOverride = selectedGridRows,
-            gridColsOverride = selectedGridCols,
-            rowDotCountsOverride = selectedRowDotCounts,
-            seedOverride = seedToUse,
-            recentSignatures = recentSigs
-        )
+        val useCustomOverrides = (mode == GameMode.CUSTOM_BOARD)
+        val rowsArg = if (useCustomOverrides) selectedGridRows else null
+        val colsArg = if (useCustomOverrides) selectedGridCols else null
+        val dotsArg = if (useCustomOverrides) selectedRowDotCounts else null
+        val expectedArea = when {
+            dotsArg != null -> dotsArg.sum()
+            rowsArg != null && colsArg != null -> rowsArg * colsArg
+            level >= 1000 -> 1600
+            else -> 0
+        }
 
-        storage.saveLevelSeed(level, board.seed)
-        storage.recordRecentSignature(board.layoutSignature())
+        val applyGeneratedBoard: (PuzzleBoard) -> Unit = { board ->
+            if (mode == GameMode.INFINITE_ADVENTURE) {
+                storage.saveLevelSeed(level, board.seed)
+            }
+            storage.recordRecentSignature(board.layoutSignature())
 
-        currentBoard = board
-        activeArrows = board.arrows.toMutableList()
-        undoStack.clear()
-        levelMistakes = 0
-        levelHintsUsed = 0
-        levelCombo = 0
-        accumulatedElapsedMillis = 0L
-        sessionStartTimestamp = System.currentTimeMillis()
-        isPaused = false
-        isLevelCompleted = false
-        solutionPreviewActive = false
+            currentBoard = board
+            activeArrows = board.arrows.toMutableList()
+            undoStack.clear()
+            levelMistakes = 0
+            levelHintsUsed = 0
+            levelCombo = 0
+            accumulatedElapsedMillis = 0L
+            sessionStartTimestamp = System.currentTimeMillis()
+            isPaused = false
+            isLevelCompleted = false
+            solutionPreviewActive = false
 
-        persistActiveSession()
-        renderGameScreen()
+            persistActiveSession()
+            renderGameScreen()
+        }
+
+        if (expectedArea >= 900) {
+            val reqId = ++generationRequestId
+            val displayRows = dotsArg?.size ?: rowsArg ?: 45
+            val displayCols = dotsArg?.maxOrNull() ?: colsArg ?: 45
+            showGenerationLoadingModal(displayRows, displayCols)
+            puzzleExecutor.execute {
+                val board = PuzzleGenerator.generatePuzzle(
+                    level = level,
+                    gridRowsOverride = rowsArg,
+                    gridColsOverride = colsArg,
+                    rowDotCountsOverride = dotsArg,
+                    seedOverride = seedToUse,
+                    recentSignatures = recentSigs
+                )
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || reqId != generationRequestId) return@runOnUiThread
+                    dismissModal()
+                    applyGeneratedBoard(board)
+                }
+            }
+        } else {
+            val reqId = ++generationRequestId
+            val board = PuzzleGenerator.generatePuzzle(
+                level = level,
+                gridRowsOverride = rowsArg,
+                gridColsOverride = colsArg,
+                rowDotCountsOverride = dotsArg,
+                seedOverride = seedToUse,
+                recentSignatures = recentSigs
+            )
+            if (reqId == generationRequestId) {
+                applyGeneratedBoard(board)
+            }
+        }
+    }
+
+    private fun showGenerationLoadingModal(rows: Int, cols: Int) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = makeRoundedBg(UiColors.BG_WHITE, 24, UiColors.BORDER_LIGHT, 1, this@MainActivity)
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            addView(ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                bottomMargin = dp(14)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Generating ${rows}×${cols} Maze…"
+                setTextColor(UiColors.NAVY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Verifying 100% solvable paths"
+                setTextColor(UiColors.MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6), 0, 0)
+            })
+        }
+        showModalCard(card, dismissOnOutsideTap = false)
     }
 
     private fun resumeSavedSession(session: SavedSessionState) {
         activeMode = session.mode
-        val board = PuzzleGenerator.generatePuzzle(
-            level = session.level,
-            gridRowsOverride = if (session.gridRows > 0) session.gridRows else null,
-            gridColsOverride = if (session.gridCols > 0) session.gridCols else null,
-            seedOverride = session.seed
-        )
-        val byId = board.arrows.associateBy { it.id }
-        val remaining = session.remainingArrowIds.mapNotNull { byId[it] }
+        val rowsArg = if (session.gridRows > 0) session.gridRows else null
+        val colsArg = if (session.gridCols > 0) session.gridCols else null
+        val dotsArg = session.rowDotCounts
+        val expectedArea = dotsArg?.sum() ?: ((rowsArg ?: 0) * (colsArg ?: 0))
 
-        if (remaining.isEmpty()) {
-            storage.clearActiveSession()
-            startLevel(stats.currentAdventureLevel, GameMode.INFINITE_ADVENTURE)
-            return
+        val applyResumedBoard: (PuzzleBoard) -> Unit = { board ->
+            val byId = board.arrows.associateBy { it.id }
+            val remaining = session.remainingArrowIds.mapNotNull { byId[it] }
+
+            if (remaining.isEmpty() ||
+                remaining.size != session.remainingArrowIds.size ||
+                (session.remainingArrowIds.size + session.removedHistoryIds.size) != board.arrows.size
+            ) {
+                storage.clearActiveSession()
+                if (session.mode == GameMode.CUSTOM_BOARD) {
+                    if (session.gridRows > 0) selectedGridRows = session.gridRows
+                    if (session.gridCols > 0) selectedGridCols = session.gridCols
+                    selectedRowDotCounts = session.rowDotCounts
+                    startLevel(session.level, GameMode.CUSTOM_BOARD, forceNewSeed = true)
+                } else {
+                    startLevel(stats.currentAdventureLevel, GameMode.INFINITE_ADVENTURE)
+                }
+            } else {
+                currentBoard = board
+                activeArrows = remaining.toMutableList()
+                undoStack.clear()
+                for (id in session.removedHistoryIds) {
+                    byId[id]?.let { undoStack.add(MoveRecord(it)) }
+                }
+                levelMistakes = session.mistakes
+                levelHintsUsed = session.hintsUsed
+                accumulatedElapsedMillis = session.elapsedMillis
+                sessionStartTimestamp = System.currentTimeMillis()
+                isPaused = false
+                isLevelCompleted = false
+                solutionPreviewActive = false
+
+                renderGameScreen()
+            }
         }
 
-        currentBoard = board
-        activeArrows = remaining.toMutableList()
-        undoStack.clear()
-        for (id in session.removedHistoryIds) {
-            byId[id]?.let { undoStack.add(MoveRecord(it)) }
+        if (expectedArea >= 900) {
+            val reqId = ++generationRequestId
+            showGenerationLoadingModal(dotsArg?.size ?: rowsArg ?: 45, dotsArg?.maxOrNull() ?: colsArg ?: 45)
+            puzzleExecutor.execute {
+                val board = PuzzleGenerator.generatePuzzle(
+                    level = session.level,
+                    gridRowsOverride = rowsArg,
+                    gridColsOverride = colsArg,
+                    rowDotCountsOverride = dotsArg,
+                    seedOverride = session.seed
+                )
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || reqId != generationRequestId) return@runOnUiThread
+                    dismissModal()
+                    applyResumedBoard(board)
+                }
+            }
+        } else {
+            val board = PuzzleGenerator.generatePuzzle(
+                level = session.level,
+                gridRowsOverride = rowsArg,
+                gridColsOverride = colsArg,
+                rowDotCountsOverride = dotsArg,
+                seedOverride = session.seed
+            )
+            applyResumedBoard(board)
         }
-        levelMistakes = session.mistakes
-        levelHintsUsed = session.hintsUsed
-        accumulatedElapsedMillis = session.elapsedMillis
-        sessionStartTimestamp = System.currentTimeMillis()
-        isPaused = false
-        isLevelCompleted = false
-        solutionPreviewActive = false
-
-        renderGameScreen()
     }
 
     private fun renderGameScreen() {
@@ -1000,7 +1106,6 @@ class MainActivity : ComponentActivity() {
         dock.addView(undoButton)
         dock.addView(restartButton)
         dock.addView(solutionButton)
-        dock.addView(autoCheckButton)
         mainLayout.addView(dock)
 
         screenHost.addView(mainLayout)
@@ -1016,7 +1121,7 @@ class MainActivity : ComponentActivity() {
         if (boardView?.isInputLocked == true) return
 
         if (activeMode == GameMode.ENDLESS_CHALLENGE) {
-            stats = stats.copy(endlessTotalTaps = stats.endlessTotalTaps + 1)
+    stats = stats.copy(endlessTotalTaps = stats.endlessTotalTaps + 1)
         }
 
         val blocker = PuzzleSolver.findBlockingArrow(arrow, activeArrows, board.gridRows, board.gridCols)
@@ -1032,13 +1137,17 @@ class MainActivity : ComponentActivity() {
             }
             showFeedback(comboMsg, UiColors.SUCCESS_GREEN)
 
+            val earned = 2L + (if (levelCombo >= 4) 1L else 0L) + (if (levelCombo >= 8) 1L else 0L)
+            val popupText = if (levelCombo >= 3) "+$earned • ${levelCombo}x!" else "+$earned"
+            val popupColor = if (levelCombo >= 3) UiColors.AMBER else UiColors.SUCCESS_GREEN
+            boardView?.showFloatingText(arrow.head.row, arrow.head.col, popupText, popupColor)
+
             boardView?.animateEscape(arrow) {
                 activeArrows.removeAll { it.id == arrow.id }
                 undoStack.add(MoveRecord(arrow))
                 boardView?.updateArrows(activeArrows)
 
-                val earned = 10L + ((levelCombo - 1).coerceIn(0, 10) * 2L)
-                stats = stats.copy(
+        stats = stats.copy(
                     totalScore = stats.totalScore + earned,
                     totalArrowsRemoved = stats.totalArrowsRemoved + 1,
                     endlessSuccessfulTaps = if (activeMode == GameMode.ENDLESS_CHALLENGE) {
@@ -1048,7 +1157,7 @@ class MainActivity : ComponentActivity() {
                     }
                 )
                 if (stats.totalScore > stats.bestScore) {
-                    stats = stats.copy(bestScore = stats.totalScore)
+            stats = stats.copy(bestScore = stats.totalScore)
                 }
 
                 updateGameHud()
@@ -1084,7 +1193,7 @@ class MainActivity : ComponentActivity() {
             levelCombo = 0
             soundManager.playArrowBlocked()
             levelMistakes++
-            stats = stats.copy(totalMistakes = stats.totalMistakes + 1)
+    stats = stats.copy(totalMistakes = stats.totalMistakes + 1)
             boardView?.animateBlocked(arrow, blocker)
             showFeedback("Path Blocked!", UiColors.ERROR_RED)
             topMistakesText?.let { shakeView(it) }
@@ -1106,7 +1215,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         levelHintsUsed++
-        stats = stats.copy(
+stats = stats.copy(
             hintCredits = stats.hintCredits - 1,
             totalHintsUsed = stats.totalHintsUsed + 1
         )
@@ -1135,7 +1244,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         levelHintsUsed++
-        stats = stats.copy(
+stats = stats.copy(
             hintCredits = stats.hintCredits - 1,
             totalHintsUsed = stats.totalHintsUsed + 1
         )
@@ -1198,12 +1307,12 @@ class MainActivity : ComponentActivity() {
             activeArrows.removeAll { it.id == next.id }
             undoStack.add(MoveRecord(next))
             boardView?.updateArrows(activeArrows)
-            stats = stats.copy(
+    stats = stats.copy(
                 totalScore = stats.totalScore + 10L,
                 totalArrowsRemoved = stats.totalArrowsRemoved + 1
             )
             if (stats.totalScore > stats.bestScore) {
-                stats = stats.copy(bestScore = stats.totalScore)
+        stats = stats.copy(bestScore = stats.totalScore)
             }
             updateGameHud()
             if (activeArrows.isEmpty()) {
@@ -1236,13 +1345,14 @@ class MainActivity : ComponentActivity() {
         boardView?.triggerCelebrationBurst()
 
         val timeMs = currentElapsedMillis()
-        val baseClearPoints = 100 + board.arrows.size * 10
-        val perfectBonus = if (levelMistakes == 0) 50 else 0
-        val noHintBonus = if (levelHintsUsed == 0) 30 else 0
-        val speedBonus = if (timeMs < (board.arrows.size * 2500L).coerceAtLeast(12000L)) 40 else 10
+        val baseClearPoints = 25 + board.tier.ordinal * 15
+        val perfectBonus = if (levelMistakes == 0) 25 else 0
+        val noHintBonus = if (levelHintsUsed == 0) 15 else 0
+        val speedBonus = if (timeMs < (board.arrows.size * 1800L).coerceAtLeast(10000L)) 20 else 5
         val newStreak = if (levelMistakes == 0) stats.currentStreak + 1 else 1
-        val streakBonus = (newStreak - 1).coerceAtMost(10) * 15
-        val totalEarned = baseClearPoints + perfectBonus + noHintBonus + speedBonus + streakBonus
+        val streakBonus = if (levelMistakes == 0) (newStreak - 1).coerceAtMost(10) * 5 else 0
+        val mistakePenalty = levelMistakes * 5
+        val totalEarned = (baseClearPoints + perfectBonus + noHintBonus + speedBonus + streakBonus - mistakePenalty).coerceAtLeast(10)
 
         val nextLevel = board.level + 1
         val earnedHintCredit = if (levelMistakes == 0 && levelHintsUsed == 0) 1 else 0
@@ -1277,8 +1387,8 @@ class MainActivity : ComponentActivity() {
             stats.completedDailyDates
         }
 
-        // Evaluate achievements
-        val parFastMs = (board.arrows.size * 1800L).coerceAtLeast(10000L)
+        // Evaluate achievements (earned, non-trivial milestones)
+        val parFastMs = (board.arrows.size * 1100L).coerceAtLeast(8000L)
         val newlyUnlocked = ArrayList<AchievementId>()
         val allUnlocked = stats.unlockedAchievements.toMutableSet()
         fun checkAch(id: AchievementId, condition: Boolean) {
@@ -1296,23 +1406,34 @@ class MainActivity : ComponentActivity() {
         checkAch(AchievementId.PUZZLES_500, newTotalCompleted >= 500)
         checkAch(AchievementId.PUZZLES_1000, newTotalCompleted >= 1000)
         checkAch(AchievementId.PUZZLES_10000, newTotalCompleted >= 10000)
-        checkAch(AchievementId.PERFECT_PUZZLE, levelMistakes == 0)
+        checkAch(AchievementId.PERFECT_PUZZLE, board.level >= 15 && levelMistakes == 0)
         checkAch(AchievementId.PERFECT_10, newPerfectClears >= 10)
-        checkAch(AchievementId.NO_HINT_CLEAR, levelHintsUsed == 0)
-        checkAch(AchievementId.FAST_COMPLETION, timeMs <= parFastMs)
-        checkAch(AchievementId.LONG_STREAK, newStreak >= 5)
+        checkAch(AchievementId.PERFECT_25, newPerfectClears >= 25)
+        checkAch(AchievementId.NO_HINT_CLEAR, board.level >= 10 && levelHintsUsed == 0)
+        checkAch(AchievementId.FAST_COMPLETION, board.level >= 10 && timeMs <= parFastMs)
+        checkAch(AchievementId.LONG_STREAK, newStreak >= 10)
         checkAch(AchievementId.STREAK_15, newStreak >= 15)
+        checkAch(AchievementId.STREAK_25, newStreak >= 25)
+        checkAch(AchievementId.STREAK_50, newStreak >= 50)
         checkAch(AchievementId.ARROWS_1000, stats.totalArrowsRemoved >= 1000)
+        checkAch(AchievementId.ARROWS_10000, stats.totalArrowsRemoved >= 10000)
         checkAch(AchievementId.DAILY_FIRST, updatedDailyDates.isNotEmpty())
+        checkAch(AchievementId.DAILY_7, updatedDailyDates.size >= 7)
         checkAch(AchievementId.TIER_EASY, effectiveHighestLevel >= 11 || nextTier.ordinal >= DifficultyTier.EASY.ordinal)
         checkAch(AchievementId.TIER_NORMAL, effectiveHighestLevel >= 31 || nextTier.ordinal >= DifficultyTier.NORMAL.ordinal)
-        checkAch(AchievementId.TIER_ADVANCED, effectiveHighestLevel >= 61 || nextTier.ordinal >= DifficultyTier.ADVANCED.ordinal)
-        checkAch(AchievementId.TIER_EXPERT, effectiveHighestLevel >= 101 || nextTier.ordinal >= DifficultyTier.EXPERT.ordinal)
+        checkAch(AchievementId.TIER_CHALLENGING, effectiveHighestLevel >= 51 || nextTier.ordinal >= DifficultyTier.CHALLENGING.ordinal)
+        checkAch(AchievementId.TIER_ADVANCED, effectiveHighestLevel >= 81 || nextTier.ordinal >= DifficultyTier.ADVANCED.ordinal)
+        checkAch(AchievementId.TIER_EXPERT, effectiveHighestLevel >= 121 || nextTier.ordinal >= DifficultyTier.EXPERT.ordinal)
         checkAch(AchievementId.TIER_MASTER, effectiveHighestLevel >= 201 || nextTier.ordinal >= DifficultyTier.MASTER.ordinal)
-        checkAch(AchievementId.TIER_GENIUS, effectiveHighestLevel >= 501 || nextTier.ordinal >= DifficultyTier.GENIUS.ordinal)
+        checkAch(AchievementId.TIER_GRANDMASTER, effectiveHighestLevel >= 351 || nextTier.ordinal >= DifficultyTier.GRANDMASTER.ordinal)
+        checkAch(AchievementId.TIER_GENIUS, effectiveHighestLevel >= 601 || nextTier.ordinal >= DifficultyTier.GENIUS.ordinal)
         checkAch(AchievementId.TIER_INFINITE, effectiveHighestLevel >= 1001 || nextTier.ordinal >= DifficultyTier.INFINITE_MASTER.ordinal)
 
-        stats = stats.copy(
+        val isNewBestStreak = newStreak > stats.bestStreak && newStreak >= 2
+        val isNewFastestTime = stats.fastestSolveTimeMillis > 0L && timeMs < stats.fastestSolveTimeMillis
+        val isNewBestScore = (stats.totalScore + totalEarned) > stats.bestScore && stats.bestScore > 0L
+
+stats = stats.copy(
             currentAdventureLevel = if (activeMode == GameMode.INFINITE_ADVENTURE) {
                 maxOf(stats.currentAdventureLevel, nextLevel)
             } else {
@@ -1368,7 +1489,10 @@ class MainActivity : ComponentActivity() {
             noHintBonus = noHintBonus,
             streakBonus = streakBonus,
             currentStreak = newStreak,
-            newlyUnlockedAchievements = newlyUnlocked
+            newlyUnlockedAchievements = newlyUnlocked,
+            isNewBestStreak = isNewBestStreak,
+            isNewFastestTime = isNewFastestTime,
+            isNewBestScore = isNewBestScore
         )
         showLevelCompletedOverlay(summary)
     }
@@ -1380,9 +1504,14 @@ class MainActivity : ComponentActivity() {
         val removed = (total - remaining).coerceAtLeast(0)
         val pct = ((removed * 100f) / total).toInt().coerceIn(0, 100)
 
-        topLevelText?.text = if (activeMode == GameMode.DAILY_PUZZLE) AppStrings.get("daily_puzzle").uppercase() else AppStrings.get("level_n", board.level)
+        topLevelText?.text = when (activeMode) {
+            GameMode.DAILY_PUZZLE -> AppStrings.get("daily_puzzle").uppercase()
+            GameMode.CUSTOM_BOARD -> "CUSTOM BOARD"
+            else -> AppStrings.get("level_n", board.level)
+        }
         val tagPrefix = when {
             activeMode == GameMode.DAILY_PUZZLE -> activeDailyDateKey ?: "Daily"
+            activeMode == GameMode.CUSTOM_BOARD -> "Custom Mode"
             board.isMilestone -> "Milestone • ${board.tier.title}"
             else -> board.tier.title
         }
@@ -1391,7 +1520,7 @@ class MainActivity : ComponentActivity() {
         topMistakesText?.text = "${AppStrings.get("mistakes")}\n$levelMistakes"
         topMistakesText?.setTextColor(if (levelMistakes > 0) UiColors.ERROR_RED else UiColors.NAVY_SOFT)
 
-        bottomLevelLabel?.text = AppStrings.get("level_n", board.level)
+        bottomLevelLabel?.text = if (activeMode == GameMode.CUSTOM_BOARD) "CUSTOM" else AppStrings.get("level_n", board.level)
         bottomRemainingLabel?.text = AppStrings.get("left_n", remaining)
         bottomProgressLabel?.text = "$pct%"
         progressBar?.setProgressSmooth(pct)
@@ -1440,7 +1569,8 @@ class MainActivity : ComponentActivity() {
                 removedHistoryIds = undoStack.map { it.arrow.id },
                 mistakes = levelMistakes,
                 hintsUsed = levelHintsUsed,
-                elapsedMillis = currentElapsedMillis()
+                elapsedMillis = currentElapsedMillis(),
+                rowDotCounts = board.rowDotCounts
             )
         )
     }
@@ -1519,29 +1649,51 @@ class MainActivity : ComponentActivity() {
             setPadding(0, 0, 0, dp(12))
         })
         val steps = listOf(
-            "1. Direction" to "Each arrow points Up, Down, Left, or Right.",
-            "2. Clear Path" to "Tap an arrow to slide it off the board if nothing blocks its forward path.",
-            "3. Chain Reaction" to "Removing an arrow opens lanes for others — clear every arrow to win."
+            Triple("01", "Direction", "Each arrow points Up, Down, Left, or Right."),
+            Triple("02", "Clear Path", "Tap an arrow to slide it off the board if nothing blocks its forward path."),
+            Triple("03", "Chain Reaction", "Removing an arrow opens lanes for others — clear every arrow to win.")
         )
-        for ((title, desc) in steps) {
-            card.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = makeRoundedBg(UiColors.BG_SOFT, 12, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
+        val pinColors = listOf(UiColors.AMBER, UiColors.LIGHT_BLUE, UiColors.SUCCESS_GREEN)
+        for (i in steps.indices) {
+            val (num, title, desc) = steps[i]
+            val pinColor = pinColors[i]
+            val stepRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = makeRoundedBg(UiColors.BG_SOFT, 14, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
-                layoutParams = fullWidthParams(8)
-                addView(TextView(this@MainActivity).apply {
-                    text = title
-                    setTextColor(UiColors.NAVY)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    typeface = Typeface.DEFAULT_BOLD
-                })
-                addView(TextView(this@MainActivity).apply {
-                    text = desc
-                    setTextColor(UiColors.MUTED)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setPadding(0, dp(2), 0, 0)
-                })
+                layoutParams = fullWidthParams(if (i < steps.lastIndex) 8 else 6)
+            }
+            val pinBadge = TextView(this).apply {
+                text = num
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                background = makeRoundedBg(pinColor, 17, Color.WHITE, 2, context = this@MainActivity)
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                    marginEnd = dp(12)
+                }
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            textCol.addView(TextView(this).apply {
+                text = title
+                setTextColor(UiColors.NAVY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
             })
+            textCol.addView(TextView(this).apply {
+                text = desc
+                setTextColor(UiColors.MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(0, dp(2), 0, 0)
+            })
+            stepRow.addView(pinBadge)
+            stepRow.addView(textCol)
+            card.addView(stepRow)
         }
         card.addView(makePrimaryButton(this, "Got It", UiColors.NAVY) {
             soundManager.playButtonClick()
@@ -1591,6 +1743,12 @@ class MainActivity : ComponentActivity() {
             triggerRestart()
         }.apply { layoutParams = fullWidthParams(10) })
 
+        card.addView(makeSecondaryButton(this, "Check Moves") {
+            soundManager.playButtonClick()
+            resumeGame()
+            triggerAutoCheck()
+        }.apply { layoutParams = fullWidthParams(10) })
+
         card.addView(makeSecondaryButton(this, "Settings") {
             soundManager.playButtonClick()
             dismissModal()
@@ -1613,19 +1771,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showLevelCompletedOverlay(summary: LevelCompletionSummary) {
+        val hasCelebrationMilestone = summary.newlyUnlockedAchievements.isNotEmpty() ||
+            summary.isNewBestStreak || summary.isNewFastestTime || summary.isNewBestScore
+        if (hasCelebrationMilestone) {
+            boardView?.triggerCelebrationBurst()
+        }
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(22), dp(22), dp(22), dp(22))
         }
 
-        card.addView(TextView(this).apply {
-            text = "LEVEL COMPLETED"
+        val headerView = TextView(this).apply {
+            text = AppStrings.get("level_completed")
             setTextColor(UiColors.SUCCESS_GREEN)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.06f
-        })
+            scaleX = 0.85f
+            scaleY = 0.85f
+            alpha = 0f
+        }
+        card.addView(headerView)
 
         val perfMsg = when {
             summary.mistakes == 0 && summary.hintsUsed == 0 -> "Flawless Escape (+1 Hint)"
@@ -1637,35 +1805,91 @@ class MainActivity : ComponentActivity() {
             setTextColor(UiColors.MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(14))
+            setPadding(0, dp(4), 0, dp(12))
         })
 
-        val rows = listOf(
-            "Arrows Removed" to "${summary.arrowsRemoved}",
-            "Time Taken" to formatDuration(summary.timeMillis),
-            "Mistakes" to "${summary.mistakes}",
-            "Hints Used" to "${summary.hintsUsed}",
-            "Points Earned" to "+${summary.pointsEarned}",
-            "Winning Streak" to "${summary.currentStreak}"
-        )
-        for ((label, value) in rows) {
-            card.addView(makeStatRow(this, label, value).apply {
-                layoutParams = fullWidthParams(6)
-            })
-        }
+        // Animated Record Callout Pills (Best Streak / Fastest Clear / Best Score)
+        val recordBadges = ArrayList<String>()
+        if (summary.isNewBestStreak) recordBadges.add("🔥 NEW BEST STREAK: ${summary.currentStreak}")
+        if (summary.isNewFastestTime) recordBadges.add("⚡ FASTEST CLEAR!")
+        if (summary.isNewBestScore) recordBadges.add("🏆 NEW BEST SCORE!")
 
-        if (summary.newlyUnlockedAchievements.isNotEmpty()) {
-            val unlockedTitles = summary.newlyUnlockedAchievements.joinToString(", ") { it.title }
-            card.addView(TextView(this).apply {
-                text = "Unlocked: $unlockedTitles"
+        val animatedMilestoneViews = ArrayList<View>()
+        if (recordBadges.isNotEmpty()) {
+            val recordBanner = TextView(this).apply {
+                text = recordBadges.joinToString("  •  ")
                 setTextColor(UiColors.AMBER)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                background = makeRoundedBg(UiColors.AMBER_BG, 10, context = this@MainActivity)
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                layoutParams = fullWidthParams(8)
+                background = makeRoundedBg(UiColors.AMBER_BG, 12, UiColors.AMBER, 2, context = this@MainActivity)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                layoutParams = fullWidthParams(10)
+                alpha = 0f
+                scaleX = 0.8f
+                scaleY = 0.8f
+            }
+            card.addView(recordBanner)
+            animatedMilestoneViews.add(recordBanner)
+        }
+
+        // Animated Achievement Unlocked Showcase Card
+        if (summary.newlyUnlockedAchievements.isNotEmpty()) {
+            val achShowcase = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = makeRoundedBg(UiColors.AMBER_BG, 14, UiColors.AMBER, 2, context = this@MainActivity)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = fullWidthParams(10)
+                alpha = 0f
+                scaleX = 0.82f
+                scaleY = 0.82f
+            }
+            achShowcase.addView(TierPromotionEmblemView(this, UiColors.AMBER).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                    marginEnd = dp(10)
+                }
             })
+            val achCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            achCol.addView(TextView(this).apply {
+                text = if (summary.newlyUnlockedAchievements.size == 1) "BADGE UNLOCKED!" else "${summary.newlyUnlockedAchievements.size} BADGES UNLOCKED!"
+                setTextColor(UiColors.AMBER)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.06f
+            })
+            achCol.addView(TextView(this).apply {
+                text = summary.newlyUnlockedAchievements.joinToString(", ") { it.title }
+                setTextColor(UiColors.NAVY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(2), 0, 0)
+            })
+            achShowcase.addView(achCol)
+            card.addView(achShowcase)
+            animatedMilestoneViews.add(achShowcase)
+        }
+
+        val rows = listOf(
+            AppStrings.get("arrows_removed") to "${summary.arrowsRemoved}",
+            AppStrings.get("time_taken") to formatDuration(summary.timeMillis),
+            AppStrings.get("mistakes") to "${summary.mistakes}",
+            AppStrings.get("hints_used") to "${summary.hintsUsed}",
+            AppStrings.get("points_earned") to "+${summary.pointsEarned}",
+            AppStrings.get("winning_streak") to "${summary.currentStreak}"
+        )
+        val rowViews = ArrayList<View>(rows.size)
+        for ((label, value) in rows) {
+            val r = makeStatRow(this, label, value).apply {
+                layoutParams = fullWidthParams(6)
+                alpha = 0f
+                translationY = dp(8).toFloat()
+            }
+            card.addView(r)
+            rowViews.add(r)
         }
 
         val btnRow = LinearLayout(this).apply {
@@ -1686,9 +1910,16 @@ class MainActivity : ComponentActivity() {
             }
         })
         if (summary.mode == GameMode.DAILY_PUZZLE) {
-            btnRow.addView(makePrimaryButton(this, "HOME", UiColors.NAVY) {
+            btnRow.addView(makePrimaryButton(this, AppStrings.get("home"), UiColors.NAVY) {
                 soundManager.playButtonClick()
                 showHomeScreen()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
+            })
+        } else if (summary.mode == GameMode.CUSTOM_BOARD) {
+            btnRow.addView(makePrimaryButton(this, "NEW BOARD", UiColors.NAVY) {
+                soundManager.playButtonClick()
+                startLevel(1, GameMode.CUSTOM_BOARD, forceNewSeed = true)
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
             })
@@ -1714,6 +1945,18 @@ class MainActivity : ComponentActivity() {
         card.addView(btnRow)
 
         showModalCard(card, dismissOnOutsideTap = false)
+
+        headerView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300L)
+            .setInterpolator(OvershootInterpolator(1.5f)).start()
+        animatedMilestoneViews.forEachIndexed { idx, v ->
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setStartDelay(120L + idx * 90L).setDuration(340L)
+                .setInterpolator(OvershootInterpolator(1.6f)).start()
+        }
+        rowViews.forEachIndexed { idx, v ->
+            v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(100L + idx * 35L).setDuration(200L).start()
+        }
     }
 
     private fun showTierPromotionOverlay(
@@ -1728,9 +1971,11 @@ class MainActivity : ComponentActivity() {
         val tierColor = when (toTier) {
             DifficultyTier.EASY -> UiColors.SUCCESS_GREEN
             DifficultyTier.NORMAL -> UiColors.LIGHT_BLUE
+            DifficultyTier.CHALLENGING -> Color.parseColor("#0EA5E9")
             DifficultyTier.ADVANCED -> Color.parseColor("#6366F1")
             DifficultyTier.EXPERT -> UiColors.AMBER
             DifficultyTier.MASTER -> Color.parseColor("#EC4899")
+            DifficultyTier.GRANDMASTER -> Color.parseColor("#F43F5E")
             DifficultyTier.GENIUS -> Color.parseColor("#8B5CF6")
             else -> UiColors.NAVY
         }
@@ -1738,10 +1983,12 @@ class MainActivity : ComponentActivity() {
         val tierTagline = when (toTier) {
             DifficultyTier.EASY -> "Longer paths & clever intersections await!"
             DifficultyTier.NORMAL -> "Multi-step chains & deeper blocking patterns!"
+            DifficultyTier.CHALLENGING -> "Tighter bottlenecks & tricky symbol boards!"
             DifficultyTier.ADVANCED -> "Dense grids & strategic sequence planning!"
-            DifficultyTier.EXPERT -> "High-complexity mazes for sharp minds!"
+            DifficultyTier.EXPERT -> "Extreme single-key locks for sharp minds!"
             DifficultyTier.MASTER -> "Intricate interlocking arrow architectures!"
-            DifficultyTier.GENIUS -> "Elite multi-layered puzzle structures!"
+            DifficultyTier.GRANDMASTER -> "Master-class multi-layered puzzle structures!"
+            DifficultyTier.GENIUS -> "Elite brain-bending mazes await!"
             DifficultyTier.INFINITE_MASTER -> "Endless mastery beyond Level 1,000!"
             else -> "New challenges unlocked!"
         }
@@ -1852,26 +2099,127 @@ class MainActivity : ComponentActivity() {
     // LEVEL SELECT, STATISTICS, SETTINGS
     // =========================================================================
 
-    private fun showLevelSelectScreen() {
+    private fun tierRangeText(tier: DifficultyTier): String = when (tier) {
+        DifficultyTier.BEGINNER -> "1–10"
+        DifficultyTier.EASY -> "11–30"
+        DifficultyTier.NORMAL -> "31–50"
+        DifficultyTier.CHALLENGING -> "51–80"
+        DifficultyTier.ADVANCED -> "81–120"
+        DifficultyTier.EXPERT -> "121–200"
+        DifficultyTier.MASTER -> "201–350"
+        DifficultyTier.GRANDMASTER -> "351–600"
+        DifficultyTier.GENIUS -> "601–1,000"
+        DifficultyTier.INFINITE_MASTER -> "1,001–∞"
+    }
+
+    private fun showTierRoadmapModal() {
+        val currentTier = DifficultyTier.forLevel(stats.currentAdventureLevel)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(18), dp(16), dp(14))
+        }
+        card.addView(TextView(this).apply {
+            text = "LEVEL ROADMAP (1 – ∞)"
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            letterSpacing = 0.04f
+        })
+        card.addView(TextView(this).apply {
+            text = "Level ${stats.currentAdventureLevel} • ${currentTier.title} Tier"
+            setTextColor(UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(10))
+        })
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(420)
+            )
+        }
+        scroll.addView(TierRoadmapView(this, stats.currentAdventureLevel).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        })
+        card.addView(scroll)
+
+        card.addView(makePrimaryButton(this, AppStrings.get("got_it"), UiColors.NAVY) {
+            soundManager.playButtonClick()
+            dismissModal()
+        }.apply {
+            layoutParams = fullWidthParams(0).apply { topMargin = dp(10) }
+        })
+
+        showModalCard(card, dismissOnOutsideTap = true)
+    }
+
+    private fun showLevelSelectScreen(fromSettings: Boolean = false) {
         dismissModal()
+        subScreenReturnToSettings = fromSettings
         currentScreen = Screen.LEVEL_SELECT
         screenHost.removeAllViews()
 
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(UiColors.BG_WHITE)
-            setPadding(dp(20), dp(36), dp(20), dp(20))
+            setPadding(dp(20), dp(24), dp(20), dp(20))
         }
 
-        outer.addView(makeHeaderBar("Level Select (Unlocked: 1–${stats.highestUnlockedLevel})") {
-            showHomeScreen()
+        outer.addView(makeHeaderBar(AppStrings.get("select_level")) {
+            if (fromSettings) showSettingsScreen(settingsReturnToGame) else showHomeScreen()
         })
+
+        // Hero Progress + Tier Roadmap Card
+        val currentTier = DifficultyTier.forLevel(stats.currentAdventureLevel)
+        val heroCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = makeRoundedBg(UiColors.BG_SOFT, 16, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = fullWidthParams(10)
+        }
+        val heroTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        heroTextCol.addView(TextView(this).apply {
+            text = "Level ${stats.currentAdventureLevel} • ${currentTier.title}"
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        heroTextCol.addView(TextView(this).apply {
+            text = "Unlocked: 1–${stats.highestUnlockedLevel}  •  Infinite (∞)"
+            setTextColor(UiColors.MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(2), 0, 0)
+        })
+        val roadmapChip = TextView(this).apply {
+            text = "Roadmap ▸"
+            setTextColor(UiColors.LIGHT_BLUE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = makeRoundedBg(UiColors.LIGHT_BLUE_SOFT, 12, context = this@MainActivity)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener {
+                soundManager.playButtonClick()
+                showTierRoadmapModal()
+            }
+        }
+        heroCard.addView(heroTextCol)
+        heroCard.addView(roadmapChip)
+        outer.addView(heroCard)
 
         // Jump to any unlocked level (supports 1,000+ / 10,000+ effortlessly!)
         val jumpRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = fullWidthParams(14)
+            layoutParams = fullWidthParams(12)
         }
         val jumpInput = EditText(this).apply {
             hint = "Jump to level (1..${stats.highestUnlockedLevel})"
@@ -1884,7 +2232,7 @@ class MainActivity : ComponentActivity() {
                 marginEnd = dp(8)
             }
         }
-        val goBtn = makePrimaryButton(this, "Go", UiColors.LIGHT_BLUE) {
+        val goBtn = makePrimaryButton(this, "Go", UiColors.NAVY) {
             soundManager.playButtonClick()
             val num = jumpInput.text.toString().toIntOrNull()
             if (num != null && num in 1..stats.highestUnlockedLevel) {
@@ -1902,38 +2250,117 @@ class MainActivity : ComponentActivity() {
                 1f
             )
         }
+        val mapContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
 
-        val maxShow = minOf(stats.highestUnlockedLevel, 120)
-        val grid = GridLayout(this).apply {
-            columnCount = 4
+        // Horizontal Tier Tabs (shows all levels in any tier on a winding snake path!)
+        var selectedTier = currentTier
+        val tierTabsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = fullWidthParams(10)
         }
-        for (lvl in 1..maxShow) {
-            val btn = makeSecondaryButton(
-                this,
-                "$lvl",
-                fillColor = if (lvl == stats.currentAdventureLevel) UiColors.LIGHT_BLUE_SOFT else UiColors.BG_SOFT
-            ) {
-                soundManager.playButtonClick()
-                startLevel(lvl, GameMode.INFINITE_ADVENTURE)
-            }.apply {
-                val lp = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                }
-                layoutParams = lp
+        val tierTabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val tierTabButtons = ArrayList<TextView>(DifficultyTier.entries.size)
+
+        fun renderTierMap(tier: DifficultyTier) {
+            selectedTier = tier
+            for (i in DifficultyTier.entries.indices) {
+                val active = DifficultyTier.entries[i] == selectedTier
+                tierTabButtons[i].background = makeRoundedBg(
+                    fillColor = if (active) UiColors.NAVY else UiColors.BG_SOFT,
+                    radiusDp = 14,
+                    strokeColor = if (active) UiColors.NAVY else UiColors.BORDER_LIGHT,
+                    strokeWidthPx = 1,
+                    context = this@MainActivity
+                )
+                tierTabButtons[i].setTextColor(if (active) Color.WHITE else UiColors.NAVY)
             }
-            grid.addView(btn)
+
+            mapContainer.removeAllViews()
+            val (rangeStart, rangeEnd) = when (tier) {
+                DifficultyTier.BEGINNER -> 1 to 10
+                DifficultyTier.EASY -> 11 to 30
+                DifficultyTier.NORMAL -> 31 to 50
+                DifficultyTier.CHALLENGING -> 51 to 80
+                DifficultyTier.ADVANCED -> 81 to 120
+                DifficultyTier.EXPERT -> 121 to 200
+                DifficultyTier.MASTER -> 201 to 350
+                DifficultyTier.GRANDMASTER -> 351 to 600
+                DifficultyTier.GENIUS -> 601 to 1000
+                DifficultyTier.INFINITE_MASTER -> {
+                    val base = maxOf(1001, ((stats.currentAdventureLevel - 1001).coerceAtLeast(0) / 50) * 50 + 1001)
+                    base to (base + 49)
+                }
+            }
+            // Show up to 50 nodes per page on large tiers so scrolling stays snappy
+            val pageStart = if (tier == currentTier && (rangeEnd - rangeStart + 1) > 50) {
+                val offset = ((stats.currentAdventureLevel - rangeStart).coerceAtLeast(0) / 50) * 50
+                rangeStart + offset
+            } else {
+                rangeStart
+            }
+            val pageEnd = minOf(rangeEnd, pageStart + 49)
+
+            mapContainer.addView(TextView(this@MainActivity).apply {
+                text = "${tier.title} • Levels $pageStart–$pageEnd"
+                setTextColor(UiColors.MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(4), dp(2), 0, dp(4))
+            })
+
+            mapContainer.addView(
+                LevelMapView(
+                    context = this@MainActivity,
+                    startLevel = pageStart,
+                    endLevel = pageEnd,
+                    currentLevel = stats.currentAdventureLevel,
+                    highestUnlocked = stats.highestUnlockedLevel
+                ) { tappedLvl ->
+                    soundManager.playButtonClick()
+                    startLevel(tappedLvl, GameMode.INFINITE_ADVENTURE)
+                }.apply {
+                    layoutParams = fullWidthParams(8)
+                }
+            )
         }
-        scroll.addView(grid)
+
+        for (t in DifficultyTier.entries) {
+            val chip = TextView(this).apply {
+                text = "${t.title} (${tierRangeText(t)})"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    soundManager.playButtonClick()
+                    renderTierMap(t)
+                }
+            }
+            tierTabButtons.add(chip)
+            tierTabsRow.addView(chip)
+        }
+        tierTabsScroll.addView(tierTabsRow)
+        // Insert tier tabs right above the map scroll
+        outer.addView(tierTabsScroll)
+
+        renderTierMap(currentTier)
+        scroll.addView(mapContainer)
         outer.addView(scroll)
 
         screenHost.addView(outer)
+        animateScreenEntrance()
     }
 
-    private fun showStatsScreen() {
+    private fun showStatsScreen(fromSettings: Boolean = false) {
         dismissModal()
+        subScreenReturnToSettings = fromSettings
         currentScreen = Screen.STATS
         screenHost.removeAllViews()
 
@@ -1942,10 +2369,12 @@ class MainActivity : ComponentActivity() {
         }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(36), dp(20), dp(24))
+            setPadding(dp(20), dp(24), dp(20), dp(24))
         }
 
-        container.addView(makeHeaderBar("Statistics") { showHomeScreen() })
+        container.addView(makeHeaderBar(AppStrings.get("statistics_title")) {
+            if (fromSettings) showSettingsScreen(settingsReturnToGame) else showHomeScreen()
+        })
 
         val endlessAcc = if (stats.endlessTotalTaps > 0) {
             "${(stats.endlessSuccessfulTaps * 100) / stats.endlessTotalTaps}%"
@@ -1953,66 +2382,168 @@ class MainActivity : ComponentActivity() {
             "100%"
         }
 
-        val items = listOf(
-            "Total Puzzles Completed" to "${stats.totalPuzzlesCompleted}",
-            "Total Arrows Removed" to "${stats.totalArrowsRemoved}",
-            "Average Solving Time" to formatDuration(stats.averageSolveTimeMillis),
-            "Fastest Solving Time" to if (stats.fastestSolveTimeMillis > 0L) formatDuration(stats.fastestSolveTimeMillis) else "--:--",
-            "Perfect Clears" to "${stats.perfectClears}",
-            "Highest Level" to "${stats.highestUnlockedLevel}",
-            "Longest Streak" to "${stats.bestStreak}",
-            "Total Mistakes" to "${stats.totalMistakes}",
-            "Total Hints Used" to "${stats.totalHintsUsed}",
-            "Total Score" to NumberFormat.getIntegerInstance().format(stats.totalScore),
-            "Best Score" to NumberFormat.getIntegerInstance().format(stats.bestScore),
-            "Daily Puzzles Completed" to "${stats.completedDailyDates.size}",
-            "Endless Puzzles Cleared" to "${stats.endlessPuzzlesCompleted}",
-            "Endless Accuracy" to endlessAcc
-        )
-
-        for ((label, value) in items) {
-            container.addView(makeStatRow(this, label, value).apply {
-                layoutParams = fullWidthParams(8)
+        fun makeKpiCard(title: String, value: String, accentColor: Int): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeRoundedBg(UiColors.BG_SOFT, 16, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            addView(View(this@MainActivity).apply {
+                background = makeRoundedBg(accentColor, 4, context = this@MainActivity)
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(4)).apply { bottomMargin = dp(8) }
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = value
+                setTextColor(UiColors.NAVY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                setTextColor(UiColors.MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(2), 0, 0)
             })
         }
 
-        // Difficulty-wise Performance Chart
-        container.addView(TextView(this).apply {
-            text = "Difficulty-Wise Performance"
-            setTextColor(UiColors.NAVY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(12), 0, dp(8))
+        // 2x2 Hero KPI Grid
+        val kpiRow1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = fullWidthParams(10)
+        }
+        kpiRow1.addView(makeKpiCard("Puzzles Solved", "${stats.totalPuzzlesCompleted}", UiColors.LIGHT_BLUE).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         })
+        kpiRow1.addView(makeKpiCard("Best Streak", "${stats.bestStreak}", UiColors.AMBER).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        container.addView(kpiRow1)
+
+        val kpiRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = fullWidthParams(12)
+        }
+        val fastestText = if (stats.fastestSolveTimeMillis > 0L) formatDuration(stats.fastestSolveTimeMillis) else "--:--"
+        kpiRow2.addView(makeKpiCard("Fastest Clear", fastestText, UiColors.SUCCESS_GREEN).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        })
+        kpiRow2.addView(makeKpiCard("Best Score", NumberFormat.getIntegerInstance().format(stats.bestScore), UiColors.NAVY).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        container.addView(kpiRow2)
+
+        // 3-Column Mode & Precision Strip
+        val stripCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = makeRoundedBg(UiColors.BG_SOFT, 16, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = fullWidthParams(14)
+        }
+        fun addStripCol(label: String, value: String) {
+            stripCard.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@MainActivity).apply {
+                    text = value
+                    setTextColor(UiColors.NAVY)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    setTextColor(UiColors.MUTED)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                })
+            })
+        }
+        addStripCol("Perfect Clears", "${stats.perfectClears}")
+        addStripCol("Daily Solved", "${stats.completedDailyDates.size}")
+        addStripCol("Endless Acc.", endlessAcc)
+        container.addView(stripCard)
+
+        // Difficulty-wise Performance Chart Card
         container.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeRoundedBg(UiColors.BG_SOFT, 14, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = makeRoundedBg(UiColors.BG_SOFT, 16, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             layoutParams = fullWidthParams(14)
+            addView(TextView(this@MainActivity).apply {
+                text = "Tier Performance"
+                setTextColor(UiColors.NAVY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Completed count & average clear time per difficulty"
+                setTextColor(UiColors.MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(0, dp(2), 0, dp(10))
+            })
             addView(TierPerformanceChartView(this@MainActivity, stats.tierStats).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(210)
+                    dp(205)
                 )
             })
         })
 
-        container.addView(makePrimaryButton(
-            this,
-            "View Achievements (${stats.unlockedAchievements.size}/${AchievementId.entries.size})",
-            UiColors.NAVY
-        ) {
-            soundManager.playButtonClick()
-            showAchievementsScreen()
-        }.apply { layoutParams = fullWidthParams(12) })
+        // Grouped Summary Details Card
+        val detailCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeRoundedBg(UiColors.BG_SOFT, 16, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = fullWidthParams(14)
+        }
+        val extraItems = listOf(
+            "Highest Level" to "${stats.highestUnlockedLevel}",
+            "Total Arrows Removed" to NumberFormat.getIntegerInstance().format(stats.totalArrowsRemoved),
+            "Average Solve Time" to formatDuration(stats.averageSolveTimeMillis),
+            "Total Score" to NumberFormat.getIntegerInstance().format(stats.totalScore),
+            "Endless Cleared" to "${stats.endlessPuzzlesCompleted}",
+            "Total Mistakes / Hints" to "${stats.totalMistakes} / ${stats.totalHintsUsed}"
+        )
+        for ((label, value) in extraItems) {
+            detailCard.addView(makeStatRow(this, label, value).apply {
+                layoutParams = fullWidthParams(6)
+            })
+        }
+        container.addView(detailCard)
+
+        // Badges Progress Card
+        val unlockedCount = stats.unlockedAchievements.size
+        val totalBadges = AchievementId.entries.size
+        val badgePct = ((unlockedCount * 100f) / totalBadges.coerceAtLeast(1)).toInt()
+        container.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeRoundedBg(UiColors.BG_SOFT, 16, UiColors.BORDER_LIGHT, 1, context = this@MainActivity)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = fullWidthParams(12)
+            addView(TextView(this@MainActivity).apply {
+                text = "${AppStrings.get("badges")} ($unlockedCount / $totalBadges)"
+                setTextColor(UiColors.NAVY)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(SleekProgressView(this@MainActivity).apply {
+                setProgressSmooth(badgePct)
+                layoutParams = fullWidthParams(10).apply {
+                    topMargin = dp(8)
+                    height = dp(6)
+                }
+            })
+            addView(makePrimaryButton(this@MainActivity, "View All Badges", UiColors.NAVY) {
+                soundManager.playButtonClick()
+                showAchievementsScreen(fromSettings)
+            }.apply { layoutParams = fullWidthParams(0) })
+        })
 
         scroll.addView(container)
         screenHost.addView(scroll)
         animateScreenEntrance()
     }
 
-    private fun showAchievementsScreen() {
+    private fun showAchievementsScreen(fromSettings: Boolean = false) {
         dismissModal()
+        subScreenReturnToSettings = fromSettings
         currentScreen = Screen.ACHIEVEMENTS
         screenHost.removeAllViews()
 
@@ -2025,7 +2556,7 @@ class MainActivity : ComponentActivity() {
         }
 
         container.addView(makeHeaderBar("${AppStrings.get("achievements_title")} (${stats.unlockedAchievements.size}/${AchievementId.entries.size})") {
-            showHomeScreen()
+            if (fromSettings) showSettingsScreen(settingsReturnToGame) else showHomeScreen()
         })
 
         for (ach in AchievementId.entries) {
@@ -2100,6 +2631,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showSettingsScreen(returnToGame: Boolean = false) {
         dismissModal()
+        settingsReturnToGame = returnToGame
         currentScreen = Screen.SETTINGS
         screenHost.removeAllViews()
 
@@ -2120,6 +2652,31 @@ class MainActivity : ComponentActivity() {
                 showHomeScreen()
             }
         })
+
+        // Quick Player Hub: Levels, Stats, Badges (moved cleanly from Home bottom)
+        val hubRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = fullWidthParams(12)
+        }
+        hubRow.addView(makeSecondaryButton(this, AppStrings.get("levels")) {
+            soundManager.playButtonClick()
+            showLevelSelectScreen(fromSettings = true)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        })
+        hubRow.addView(makeSecondaryButton(this, AppStrings.get("stats")) {
+            soundManager.playButtonClick()
+            showStatsScreen(fromSettings = true)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        })
+        hubRow.addView(makeSecondaryButton(this, AppStrings.get("badges")) {
+            soundManager.playButtonClick()
+            showAchievementsScreen(fromSettings = true)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        container.addView(hubRow)
 
         // Language Picker Card (All Indian Languages + English)
         val langSection = LinearLayout(this).apply {
@@ -2159,6 +2716,48 @@ class MainActivity : ComponentActivity() {
         })
         container.addView(langSection)
 
+        // Board Size & Shape Selector (moved here from Home to keep Home clean)
+        val gridLabel = when {
+            selectedRowDotCounts != null -> "Shape: ${selectedRowDotCounts!!.size}R"
+            selectedGridRows != null && selectedGridCols != null -> "${selectedGridRows}×${selectedGridCols}"
+            else -> "Auto (Progressive)"
+        }
+        val boardSizeSection = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = makeRoundedBg(UiColors.BG_SOFT, 14, UiColors.BORDER_LIGHT, context = this@MainActivity)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = fullWidthParams(12)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                soundManager.playButtonClick()
+                showGridSizePicker()
+            }
+        }
+        val boardSizeCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        boardSizeCol.addView(TextView(this).apply {
+            text = "Board Size & Shape"
+            setTextColor(UiColors.NAVY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        boardSizeCol.addView(TextView(this).apply {
+            text = gridLabel
+            setTextColor(UiColors.LIGHT_BLUE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, 0)
+        })
+        boardSizeSection.addView(boardSizeCol)
+        boardSizeSection.addView(VectorIconView(this, IconType.CHEVRON_RIGHT, UiColors.MUTED, strokeDp = 2f).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+        })
+        container.addView(boardSizeSection)
+
         // App Theme Segmented Control (Light | Dark)
         val appThemeSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2190,7 +2789,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener {
                 if (stats.darkMode) {
                     soundManager.playButtonClick()
-                    stats = stats.copy(darkMode = false)
+            stats = stats.copy(darkMode = false)
                     storage.saveStats(stats)
                     applyAppTheme(false)
                     showSettingsScreen(returnToGame)
@@ -2209,7 +2808,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener {
                 if (!stats.darkMode) {
                     soundManager.playButtonClick()
-                    stats = stats.copy(darkMode = true)
+            stats = stats.copy(darkMode = true)
                     storage.saveStats(stats)
                     applyAppTheme(true)
                     showSettingsScreen(returnToGame)
@@ -2222,14 +2821,14 @@ class MainActivity : ComponentActivity() {
         container.addView(appThemeSection)
 
         container.addView(makeToggleRow(AppStrings.get("sound_effects"), stats.soundEnabled) { checked ->
-            stats = stats.copy(soundEnabled = checked)
+    stats = stats.copy(soundEnabled = checked)
             soundManager.soundEnabled = checked
             storage.saveStats(stats)
             if (checked) soundManager.playButtonClick()
         }.apply { layoutParams = fullWidthParams(12) })
 
         container.addView(makeToggleRow(AppStrings.get("vibration_haptics"), stats.vibrationEnabled) { checked ->
-            stats = stats.copy(vibrationEnabled = checked)
+    stats = stats.copy(vibrationEnabled = checked)
             soundManager.vibrationEnabled = checked
             storage.saveStats(stats)
         }.apply { layoutParams = fullWidthParams(12) })
@@ -2276,7 +2875,7 @@ class MainActivity : ComponentActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
                     soundManager.playButtonClick()
-                    stats = stats.copy(boardTheme = BoardTheme.entries[i])
+            stats = stats.copy(boardTheme = BoardTheme.entries[i])
                     storage.saveStats(stats)
                     refreshThemeSeg()
                 }
@@ -2544,38 +3143,38 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showGridSizePicker(restartCurrentLevel: Boolean = false) {
-        val presets = listOf(
-            "Auto (Progressive + Shaped)",
-            "9 × 4",
-            "4 × 9",
-            "8 × 9",
-            "9 × 8",
-            "9 × 9",
-            "10 × 6",
-            "12 × 12",
-            "15 × 10",
-            "20 × 20",
-            "45 × 45",
-            "90 × 90",
-            "Custom (Rows × Cols)",
-            "Custom Row Dots"
+        val symbolEntries = listOf(
+            "♥ Heart Symbol" to "Heart",
+            "◆ Diamond Symbol" to "Diamond",
+            "⏳ Hourglass Symbol" to "Hourglass",
+            "✚ Cross Symbol" to "Cross",
+            "⬡ Hexagon Symbol" to "Hexagon",
+            "★ Star Symbol" to "Star",
+            "♛ Crown Symbol" to "Crown",
+            "🌲 Tree Symbol" to "Tree",
+            "🚀 Rocket Symbol" to "Rocket",
+            "🛡 Shield Symbol" to "Shield",
+            "🦋 Butterfly Symbol" to "Butterfly",
+            "➤ Arrowhead Symbol" to "Arrowhead"
         )
-        val dims = listOf<Pair<Int, Int>?>(
-            null,
-            9 to 4,
-            4 to 9,
-            8 to 9,
-            9 to 8,
-            9 to 9,
-            10 to 6,
-            12 to 12,
-            15 to 10,
-            20 to 20,
-            45 to 45,
-            90 to 90,
-            null,
-            null
+        val rectDims = listOf(
+            9 to 4, 4 to 9, 8 to 9, 9 to 8, 9 to 9,
+            10 to 6, 12 to 12, 15 to 10, 20 to 20, 45 to 45, 90 to 90,
+            120 to 120, 150 to 150, 200 to 200
         )
+
+        val presets = ArrayList<String>()
+        presets.add("Auto (Progressive + In-Between Symbols)")
+        for ((label, _) in symbolEntries) presets.add(label)
+        for ((r, c) in rectDims) presets.add("$r × $c")
+        presets.add("Custom (Rows × Cols)")
+        presets.add("Custom Row Dots")
+
+        val symbolProfiles = HashMap<Int, List<Int>>()
+        for (idx in symbolEntries.indices) {
+            symbolProfiles[1 + idx] = PuzzleGenerator.symbolShapeProfile(symbolEntries[idx].second)
+        }
+        val rectOffset = 1 + symbolEntries.size
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2603,19 +3202,33 @@ class MainActivity : ComponentActivity() {
             listCol.addView(makeSecondaryButton(this, presets[i], UiColors.BG_SOFT, UiColors.NAVY) {
                 soundManager.playButtonClick()
                 dismissModal()
-                when (i) {
-                    presets.size - 2 -> showCustomGridSizeDialog(restartCurrentLevel)
-                    presets.size - 1 -> showCustomRowDotsDialog(restartCurrentLevel)
-                    else -> {
-                        val chosen = dims[i]
-                        selectedGridRows = chosen?.first
-                        selectedGridCols = chosen?.second
+                when {
+                    i == presets.size - 2 -> showCustomGridSizeDialog(restartCurrentLevel)
+                    i == presets.size - 1 -> showCustomRowDotsDialog(restartCurrentLevel)
+                    i == 0 -> {
+                        selectedGridRows = null
+                        selectedGridCols = null
                         selectedRowDotCounts = null
                         if (restartCurrentLevel && currentBoard != null) {
-                            startLevel(currentBoard!!.level, activeMode, forceNewSeed = true)
+                            startLevel(stats.currentAdventureLevel, GameMode.INFINITE_ADVENTURE)
+                        } else if (currentScreen == Screen.SETTINGS) {
+                            showSettingsScreen(settingsReturnToGame)
                         } else if (currentScreen == Screen.HOME) {
                             showHomeScreen()
                         }
+                    }
+                    symbolProfiles.containsKey(i) -> {
+                        selectedGridRows = null
+                        selectedGridCols = null
+                        selectedRowDotCounts = symbolProfiles[i]
+                        startLevel(1, GameMode.CUSTOM_BOARD, forceNewSeed = true)
+                    }
+                    else -> {
+                        val chosen = rectDims[i - rectOffset]
+                        selectedGridRows = chosen.first
+                        selectedGridCols = chosen.second
+                        selectedRowDotCounts = null
+                        startLevel(1, GameMode.CUSTOM_BOARD, forceNewSeed = true)
                     }
                 }
             }.apply {
@@ -2646,7 +3259,7 @@ class MainActivity : ComponentActivity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         card.addView(TextView(this).apply {
-            text = "Enter comma-separated dot counts per row (3+ rows, 1–90 dots each)."
+            text = "Enter comma-separated dot counts per row (3+ rows, 1–200 dots each)."
             setTextColor(UiColors.MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(4), 0, dp(12))
@@ -2673,17 +3286,13 @@ class MainActivity : ComponentActivity() {
             soundManager.playButtonClick()
             val counts = input.text.toString()
                 .split(",", " ")
-                .mapNotNull { it.trim().toIntOrNull()?.coerceIn(1, 90) }
+                .mapNotNull { it.trim().toIntOrNull()?.coerceIn(1, 200) }
             if (counts.size >= 3) {
                 selectedRowDotCounts = counts
                 selectedGridRows = null
                 selectedGridCols = null
                 dismissModal()
-                if (restartCurrentLevel && currentBoard != null) {
-                    startLevel(currentBoard!!.level, activeMode, forceNewSeed = true)
-                } else if (currentScreen == Screen.HOME) {
-                    showHomeScreen()
-                }
+                startLevel(1, GameMode.CUSTOM_BOARD, forceNewSeed = true)
             }
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -2704,16 +3313,16 @@ class MainActivity : ComponentActivity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         card.addView(TextView(this).apply {
-            text = "Choose any Rows × Columns between 3 and 90."
+            text = "Choose any Rows × Columns between 3 and 200."
             setTextColor(UiColors.MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding(0, dp(4), 0, dp(12))
         })
-        val rowsInput = makeStyledInput(this, "Rows (3–90)", (selectedGridRows ?: 9).toString()).apply {
+        val rowsInput = makeStyledInput(this, "Rows (3–200)", (selectedGridRows ?: 9).toString()).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             layoutParams = fullWidthParams(10)
         }
-        val colsInput = makeStyledInput(this, "Columns (3–90)", (selectedGridCols ?: 9).toString()).apply {
+        val colsInput = makeStyledInput(this, "Columns (3–200)", (selectedGridCols ?: 9).toString()).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             layoutParams = fullWidthParams(16)
         }
@@ -2731,17 +3340,13 @@ class MainActivity : ComponentActivity() {
         })
         btnRow.addView(makePrimaryButton(this, "Apply", UiColors.NAVY) {
             soundManager.playButtonClick()
-            val r = rowsInput.text.toString().toIntOrNull()?.coerceIn(3, 90) ?: 9
-            val c = colsInput.text.toString().toIntOrNull()?.coerceIn(3, 90) ?: 9
+            val r = rowsInput.text.toString().toIntOrNull()?.coerceIn(3, 200) ?: 9
+            val c = colsInput.text.toString().toIntOrNull()?.coerceIn(3, 200) ?: 9
             selectedGridRows = r
             selectedGridCols = c
             selectedRowDotCounts = null
             dismissModal()
-            if (restartCurrentLevel && currentBoard != null) {
-                startLevel(currentBoard!!.level, activeMode, forceNewSeed = true)
-            } else if (currentScreen == Screen.HOME) {
-                showHomeScreen()
-            }
+            startLevel(1, GameMode.CUSTOM_BOARD, forceNewSeed = true)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })

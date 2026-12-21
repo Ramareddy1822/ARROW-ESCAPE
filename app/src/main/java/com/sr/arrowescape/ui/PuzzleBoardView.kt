@@ -188,6 +188,43 @@ class PuzzleBoardView @JvmOverloads constructor(
     private val confettiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    private val floatingTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        textSize = 36f
+        setShadowLayer(4f, 0f, 2f, Color.argb(60, 15, 23, 42))
+    }
+
+    private data class FloatingPopup(
+        val text: String,
+        val screenX: Float,
+        val screenY: Float,
+        val color: Int,
+        var progress: Float = 0f
+    )
+    private val floatingPopups = ArrayList<FloatingPopup>()
+
+    fun showFloatingText(row: Int, col: Int, text: String, color: Int) {
+        val sx = panX + cellCenterX(col) * zoomScale
+        val sy = panY + cellCenterY(row) * zoomScale
+        val popup = FloatingPopup(text, sx, sy, color)
+        floatingPopups.add(popup)
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 680L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                popup.progress = anim.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    floatingPopups.remove(popup)
+                    invalidate()
+                }
+            })
+            start()
+        }
+    }
 
     private val reusableRect = RectF()
     private val reusablePath = Path()
@@ -332,10 +369,11 @@ class PuzzleBoardView @JvmOverloads constructor(
         val ratio = targetScale / startScale
         val rawEndPanX = if (targetScale <= 1.01f) 0f else focusX - (focusX - startPanX) * ratio
         val rawEndPanY = if (targetScale <= 1.01f) 0f else focusY - (focusY - startPanY) * ratio
-        val scaledW = width * targetScale
-        val scaledH = height * targetScale
-        val endPanX = if (targetScale <= 1.01f) 0f else rawEndPanX.coerceIn(width - scaledW, 0f)
-        val endPanY = if (targetScale <= 1.01f) 0f else rawEndPanY.coerceIn(height - scaledH, 0f)
+        val (endPanX, endPanY) = if (targetScale <= 1.01f) {
+            0f to 0f
+        } else {
+            computeClampedPan(rawEndPanX, rawEndPanY, targetScale)
+        }
 
         zoomAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 200L
@@ -359,24 +397,59 @@ class PuzzleBoardView @JvmOverloads constructor(
         panY = 0f
     }
 
-    private fun clampPan() {
-        if (zoomScale <= 1.01f) {
-            panX = 0f
-            panY = 0f
-            return
+    private fun computeClampedPan(rawX: Float, rawY: Float, scale: Float): Pair<Float, Float> {
+        if (scale <= 1.01f || boardWidthPx <= 0f || boardHeightPx <= 0f) {
+            return 0f to 0f
         }
-        val scaledW = width * zoomScale
-        val scaledH = height * zoomScale
-        val minPanX = width - scaledW
-        val minPanY = height - scaledH
-        panX = panX.coerceIn(minPanX, 0f)
-        panY = panY.coerceIn(minPanY, 0f)
+        val bLeft = boardLeft * scale
+        val bRight = (boardLeft + boardWidthPx) * scale
+        val bTop = boardTop * scale
+        val bBottom = (boardTop + boardHeightPx) * scale
+        val scaledBoardW = bRight - bLeft
+        val scaledBoardH = bBottom - bTop
+
+        val clampedX = if (scaledBoardW <= width) {
+            (width - scaledBoardW) / 2f - bLeft
+        } else {
+            val minX = width - bRight
+            val maxX = -bLeft
+            rawX.coerceIn(minX, maxX)
+        }
+        val clampedY = if (scaledBoardH <= height) {
+            (height - scaledBoardH) / 2f - bTop
+        } else {
+            val minY = height - bBottom
+            val maxY = -bTop
+            rawY.coerceIn(minY, maxY)
+        }
+        return clampedX to clampedY
+    }
+
+    private fun clampPan() {
+        val (cx, cy) = computeClampedPan(panX, panY, zoomScale)
+        panX = cx
+        panY = cy
+    }
+
+    fun panToCellIfZoomed(row: Int, col: Int) {
+        if (zoomScale <= 1.05f) return
+        val targetX = width / 2f - cellCenterX(col) * zoomScale
+        val targetY = height / 2f - cellCenterY(row) * zoomScale
+        val (cx, cy) = computeClampedPan(targetX, targetY, zoomScale)
+        panX = cx
+        panY = cy
+        invalidate()
     }
 
     fun highlightHint(arrowId: Int?) {
         this.hintedArrowId = arrowId
         this.solutionPreviewArrowId = null
         startOrStopPulse(arrowId != null)
+        if (arrowId != null) {
+            activeArrows.firstOrNull { it.id == arrowId }?.let {
+                panToCellIfZoomed(it.head.row, it.head.col)
+            }
+        }
         invalidate()
     }
 
@@ -384,6 +457,11 @@ class PuzzleBoardView @JvmOverloads constructor(
         this.solutionPreviewArrowId = arrowId
         this.hintedArrowId = null
         startOrStopPulse(arrowId != null)
+        if (arrowId != null) {
+            activeArrows.firstOrNull { it.id == arrowId }?.let {
+                panToCellIfZoomed(it.head.row, it.head.col)
+            }
+        }
         invalidate()
     }
 
@@ -598,14 +676,36 @@ class PuzzleBoardView @JvmOverloads constructor(
         canvas.drawRoundRect(reusableRect, cornerRadius, cornerRadius, boardBorderPaint)
 
         // Draw minimalist grid dots instead of boxes
-        val dotSize = (cellSizePx * 0.12f).coerceIn(1.5f, 8f)
+        val dotSize = (cellSizePx * 0.10f).coerceIn(0.4f, 7f)
         dotPaint.strokeWidth = dotSize
         if (dotPoints.isNotEmpty()) {
             canvas.drawPoints(dotPoints, dotPaint)
         }
 
+        val visLeft = (0f - panX) / zoomScale - cellSizePx
+        val visTop = (0f - panY) / zoomScale - cellSizePx
+        val visRight = (width - panX) / zoomScale + cellSizePx
+        val visBottom = (height - panY) / zoomScale + cellSizePx
+
         for (arrow in activeArrows) {
             if (escapingArrow?.id == arrow.id) continue
+            if (zoomScale > 1.05f &&
+                arrow.id != hintedArrowId &&
+                arrow.id != solutionPreviewArrowId &&
+                arrow.id != blockedArrowId &&
+                arrow.id != blockingTargetId
+            ) {
+                var inView = false
+                for (c in arrow.cells) {
+                    val cx = cellCenterX(c.col)
+                    val cy = cellCenterY(c.row)
+                    if (cx in visLeft..visRight && cy in visTop..visBottom) {
+                        inView = true
+                        break
+                    }
+                }
+                if (!inView) continue
+            }
             if (popInArrowId == arrow.id) {
                 canvas.save()
                 val px = cellCenterX(arrow.head.col)
@@ -644,6 +744,17 @@ class PuzzleBoardView @JvmOverloads constructor(
                 confettiPaint.color = p.color
                 confettiPaint.alpha = alpha
                 canvas.drawCircle(px, py, p.size * (1f - t * 0.3f), confettiPaint)
+            }
+        }
+
+        if (floatingPopups.isNotEmpty()) {
+            for (popup in floatingPopups) {
+                val p = popup.progress
+                val alpha = ((1f - p * p) * 255f).toInt().coerceIn(0, 255)
+                floatingTextPaint.color = popup.color
+                floatingTextPaint.alpha = alpha
+                floatingTextPaint.textSize = (32f + 10f * (1f - p))
+                canvas.drawText(popup.text, popup.screenX, popup.screenY - p * 84f, floatingTextPaint)
             }
         }
     }
@@ -888,7 +999,7 @@ class PuzzleBoardView @JvmOverloads constructor(
     }
 
     private fun computeArrowStrokeWidth(): Float =
-        (cellSizePx * 0.068f).coerceIn(1.8f, 7f)
+        (cellSizePx * 0.085f).coerceIn(0.55f, 7.5f)
 
     private fun drawArrowHead(
         canvas: Canvas,
@@ -897,10 +1008,10 @@ class PuzzleBoardView @JvmOverloads constructor(
         dir: Direction,
         paint: Paint
     ) {
-        val tipOffset = (cellSizePx * 0.18f).coerceIn(4f, 18f)
-        val backOffset = (cellSizePx * 0.045f).coerceIn(1.2f, 5f)
-        val halfWidth = (cellSizePx * 0.105f).coerceIn(2.5f, 11f)
-        paint.strokeWidth = (cellSizePx * 0.018f).coerceIn(0.6f, 1.8f)
+        val tipOffset = (cellSizePx * 0.21f).coerceIn(1.0f, 18f)
+        val backOffset = (cellSizePx * 0.05f).coerceIn(0.25f, 5f)
+        val halfWidth = (cellSizePx * 0.125f).coerceIn(0.6f, 11f)
+        paint.strokeWidth = (cellSizePx * 0.02f).coerceIn(0.2f, 1.8f)
 
         val tipX = cx + dir.dc * tipOffset
         val tipY = cy + dir.dr * tipOffset

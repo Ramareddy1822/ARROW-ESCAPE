@@ -189,4 +189,54 @@ class PuzzleEngineTest {
             AppStrings.currentLanguage = previous
         }
     }
+
+    @Test
+    fun largeSelectedRowsAdaptMaxArrowLength() {
+        val board90 = PuzzleGenerator.generatePuzzle(
+            level = 1,
+            gridRowsOverride = 90,
+            gridColsOverride = 90
+        )
+        assertTrue(PuzzleValidator.validate(board90, enforceDifficulty = false).isValid)
+        val maxLen90 = board90.arrows.maxOf { it.cells.size }
+        assertTrue("Expected 90x90 max arrow length > 15, got $maxLen90", maxLen90 > 15)
+
+        val board200 = PuzzleGenerator.generatePuzzle(
+            level = 1,
+            gridRowsOverride = 200,
+            gridColsOverride = 200
+        )
+        assertTrue(PuzzleValidator.validate(board200, enforceDifficulty = false).isValid)
+        val maxLen200 = board200.arrows.maxOf { it.cells.size }
+        assertTrue("Expected 200x200 max arrow length > $maxLen90, got $maxLen200", maxLen200 > maxLen90)
+        val centerCells = board200.arrows.sumOf { arrow ->
+            arrow.cells.count { it.row in 75..124 && it.col in 75..124 }
+        }
+        assertTrue("Expected dense center in 200x200 (got $centerCells / 2500)", centerCells >= 1800)
+
+        for (salt in listOf(111L, 222L, 333L, 444L, 555L)) {
+            val b = PuzzleGenerator.generatePuzzle(
+                level = 1,
+                gridRowsOverride = 200,
+                gridColsOverride = 200,
+                seedOverride = PuzzleGenerator.computeSeedForLevel(1, salt)
+            )
+            val c = b.arrows.sumOf { arrow ->
+                arrow.cells.count { it.row in 75..124 && it.col in 75..124 }
+            }
+            assertTrue("Expected dense center for salt=$salt (got $c / 2500, arrows=${b.arrows.size})", c >= 1800)
+        }
+    }
+
+    @Test
+    fun findBestHintReturnsValidEscapableArrowOnLargeBoard() {
+        val board = PuzzleGenerator.generatePuzzle(
+            level = 1,
+            gridRowsOverride = 90,
+            gridColsOverride = 90
+        )
+        val hint = PuzzleSolver.findBestHint(board.arrows, board.gridRows, board.gridCols)
+        assertNotNull(hint)
+        assertTrue(PuzzleSolver.isArrowClear(hint!!, board.arrows, board.gridRows, board.gridCols))
+    }
 }
